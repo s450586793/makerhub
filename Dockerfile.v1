@@ -4,7 +4,7 @@ WORKDIR /webui
 COPY webui/package.json webui/package-lock.json ./
 RUN npm ci
 COPY webui/ ./
-RUN npm run build
+RUN npm run build && npm prune --omit=dev
 
 
 FROM python:3.12-slim
@@ -32,6 +32,7 @@ COPY makerhub ./makerhub
 COPY VERSION ./VERSION
 COPY docker/entrypoint-v1.sh ./docker/entrypoint-v1.sh
 COPY --from=webui-build /webui/dist ./webui/dist
+COPY --from=webui-build /webui/node_modules ./webui/node_modules
 RUN chmod +x /app/docker/entrypoint-v1.sh
 
 EXPOSE 8000
