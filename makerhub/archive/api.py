@@ -16,17 +16,54 @@ from makerhub.archive.missing import (
     retry_missing,
 )
 from makerhub.archive.quota import quota_status
+from makerhub.archive.service import enqueue_archive
 from makerhub.core import auth
 from makerhub.core.db import get_session
+from makerhub.core.logs import log_event
+from makerhub.core.redact import redact
 from makerhub.sites import SiteKey, all_sites, get_site
 
 router = APIRouter(prefix="/api", tags=["archive"])
+
+
+class ArchiveRequest(BaseModel):
+    """v0-compatible archive submission request payload."""
+
+    url: str
+    preview_token: str = ""
+    create_subscription: bool = False
+    subscription_name: str = ""
 
 
 class RetryAllRequest(BaseModel):
     """Optional site filter payload for retrying all missing 3MF downloads."""
 
     site: SiteKey | None = None
+
+
+@router.post("/archive")
+def post_archive(
+    body: ArchiveRequest,
+    _identity: auth.Identity = auth.require_permission("archive_write"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Submit a MakerWorld model, author, or collection URL for archiving."""
+    del _identity
+    result = enqueue_archive(session, body.url)
+    log_event(
+        "archive",
+        "info",
+        "archive_submitted",
+        url=redact(body.url),
+        mode=result.mode,
+        task_id=result.task_id,
+        accepted=result.accepted,
+    )
+    payload: dict[str, Any] = asdict(result)
+    if body.create_subscription:
+        payload["subscription_created"] = False
+        payload["subscription_error"] = "subscriptions_unavailable"
+    return payload
 
 
 @router.get("/archive/missing-3mf")
