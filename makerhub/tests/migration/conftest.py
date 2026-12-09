@@ -11,13 +11,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 
+from makerhub.accounts.models import Account
+from makerhub.core.auth import ApiToken
 from makerhub.core.db import get_engine, normalize_database_url, session_scope
+from makerhub.core.users import User
 from makerhub.library.storage import LibraryPaths
 from makerhub.migration.copy import copy_model_files
-from makerhub.migration.models import ItemKind, MigrationFile, get_or_create_item
+from makerhub.migration.models import ItemKind, ItemState, MigrationFile, MigrationItem, get_or_create_item, model_source_key
 from makerhub.migration.scan import ScannedModel, scan_model_dir
+from makerhub.migration.targets import flags_for, import_model
+from makerhub.sharing.models import Share
+from makerhub.subscriptions.models import Subscription
 from makerhub.tests.migration.v0_db import V0_DDL, seed_default_state
 from makerhub.tests.migration.v0_fixture import V0Fixture, build_v0_tree
 
@@ -193,3 +199,57 @@ def copied(
         return scanned, records
 
     return _copy
+
+
+@pytest.fixture
+def migrated_benchy(copied) -> int:
+    """Copy and import ``MW_101_Benchy`` and mark its migration item succeeded."""
+    scanned, files = copied("MW_101_Benchy")
+    with session_scope() as session:
+        mid = import_model(
+            session,
+            scanned,
+            files,
+            flags_for("MW_101_Benchy", {}, scanned.meta or {}),
+        )
+        item = session.scalar(
+            select(MigrationItem).where(
+                MigrationItem.source_key == model_source_key("MW_101_Benchy")
+            )
+        )
+        assert item is not None
+        item.state = ItemState.succeeded
+        item.target_model_id = mid
+        return mid
+
+
+@pytest.fixture
+def user_row() -> Callable[[Any, str], User | None]:
+    """Return a helper that queries a ``User`` row by username."""
+    return lambda session, username: session.scalar(
+        select(User).where(User.username == username)
+    )
+
+
+@pytest.fixture
+def token_rows() -> Callable[[Any], list[ApiToken]]:
+    """Return a helper that lists all ``ApiToken`` rows."""
+    return lambda session: list(session.scalars(select(ApiToken)).all())
+
+
+@pytest.fixture
+def account_rows() -> Callable[[Any], list[Account]]:
+    """Return a helper that lists all ``Account`` rows."""
+    return lambda session: list(session.scalars(select(Account)).all())
+
+
+@pytest.fixture
+def subscription_rows() -> Callable[[Any], list[Subscription]]:
+    """Return a helper that lists all ``Subscription`` rows."""
+    return lambda session: list(session.scalars(select(Subscription)).all())
+
+
+@pytest.fixture
+def share_rows() -> Callable[[Any], list[Share]]:
+    """Return a helper that lists all ``Share`` rows."""
+    return lambda session: list(session.scalars(select(Share)).all())
