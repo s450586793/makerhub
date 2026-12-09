@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -12,9 +12,19 @@ from sqlalchemy.orm import Session
 from makerhub.core import auth
 from makerhub.core.config import get_settings
 from makerhub.core.db import get_session
+from makerhub.core.errors import PermissionDenied, ValidationFailed
 from makerhub.core.settings_store import get_setting, set_setting
 from makerhub.library.storage import LibraryPaths
 from makerhub.sharing.errors import ShareNotFoundError, SharingError
+from makerhub.sharing.mobile import (
+    create_mobile_token,
+    disable_mobile_import,
+    enqueue_mobile_multipart_upload,
+    enqueue_mobile_raw_upload,
+    extract_mobile_filename,
+    is_mobile_import_enabled,
+    validate_mobile_bearer_token,
+)
 from makerhub.sharing.service import (
     build_manifest,
     cleanup_expired_shares,
@@ -316,3 +326,128 @@ def import_model_share_receive(
     del _identity
     paths = LibraryPaths(get_settings().library_dir)
     return execute_share_import(session, paths, payload.share_code)
+
+
+class MobileTokenPayload(BaseModel):
+    """Request payload for issuing or rotating the mobile import token."""
+
+    enabled: bool = True
+
+
+def _ensure_mobile_import_active(session: Session, identity: auth.Identity) -> None:
+    if identity.kind == "token" and not is_mobile_import_enabled(session):
+        raise PermissionDenied(detail={"permission": "mobile_import"})
+
+
+def _raw_upload_response(job_id: int, filename: str, filename_source: str) -> dict[str, Any]:
+    return {
+        "success": True,
+        "message": "已上传",
+        "background": True,
+        "task_id": str(job_id),
+        "job_id": job_id,
+        "filename": filename,
+        "filename_source": filename_source,
+    }
+
+
+@router.post("/config/mobile-import/token")
+def issue_mobile_import_token(
+    payload: MobileTokenPayload = MobileTokenPayload(),
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Revoke previous mobile import tokens and issue a new ``mhi_`` token."""
+    del _identity
+    return create_mobile_token(session, enabled=payload.enabled)
+
+
+@router.post("/config/mobile-import/disable")
+def disable_mobile_import_token(
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Revoke all mobile import tokens and mark mobile import disabled."""
+    del _identity
+    return disable_mobile_import(session)
+
+
+@router.get("/mobile-import/ping")
+def mobile_import_ping(
+    identity: auth.Identity = auth.require_permission("mobile_import"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Authenticated mobile import connectivity probe."""
+    _ensure_mobile_import_active(session, identity)
+    return {"success": True, "message": "OK", "app": "makerhub"}
+
+
+@router.get("/mobile-import/ping-ipv4")
+def mobile_import_ping_ipv4(
+    request: Request,
+    session: Session = Depends(get_session),
+) -> str:
+    """iOS Shortcut compatible probe returning ``makerhub:ok`` or ``makerhub:unauthorized``."""
+    if not validate_mobile_bearer_token(session, request):
+        return "makerhub:unauthorized"
+    return "makerhub:ok"
+
+
+@router.post("/mobile-import")
+def mobile_import_multipart(
+    files: list[UploadFile] = File(...),
+    paths: list[str] | None = Form(default=None),
+    identity: auth.Identity = auth.require_permission("mobile_import"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload multipart files/archives from mobile and enqueue ``organize_local``."""
+    _ensure_mobile_import_active(session, identity)
+    if not files:
+        raise ValidationFailed(detail={"field": "files"})
+    rel_paths = paths if paths else None
+    if rel_paths is not None and len(rel_paths) != len(files):
+        raise ValidationFailed(detail={"field": "paths"})
+    lib_paths = LibraryPaths(get_settings().library_dir)
+    job_id, file_count = enqueue_mobile_multipart_upload(
+        session,
+        lib_paths,
+        [(upload.filename or "mobile-upload.bin", upload.file) for upload in files],
+        rel_paths=rel_paths,
+    )
+    return {
+        "success": True,
+        "message": "已上传",
+        "job_id": job_id,
+        "task_id": str(job_id),
+        "file_count": file_count,
+    }
+
+
+@router.post("/mobile-import/raw")
+async def mobile_import_raw(
+    request: Request,
+    identity: auth.Identity = auth.require_permission("mobile_import"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload a raw binary body using ``mobile_import`` permission."""
+    _ensure_mobile_import_active(session, identity)
+    filename, filename_source = extract_mobile_filename(request)
+    body_bytes = await request.body()
+    lib_paths = LibraryPaths(get_settings().library_dir)
+    job_id = enqueue_mobile_raw_upload(session, lib_paths, filename, body_bytes)
+    return _raw_upload_response(job_id, filename, filename_source)
+
+
+@router.post("/mobile-import/raw-ipv4")
+async def mobile_import_raw_ipv4(
+    request: Request,
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """iOS Shortcut compatible raw upload endpoint returning HTTP 200 on invalid token."""
+    if not validate_mobile_bearer_token(session, request):
+        return {"success": False, "message": "移动端导入 Token 无效。"}
+    filename, filename_source = extract_mobile_filename(request)
+    body_bytes = await request.body()
+    lib_paths = LibraryPaths(get_settings().library_dir)
+    job_id = enqueue_mobile_raw_upload(session, lib_paths, filename, body_bytes)
+    return _raw_upload_response(job_id, filename, filename_source)
