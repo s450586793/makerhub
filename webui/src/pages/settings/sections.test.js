@@ -31,6 +31,9 @@ vi.mock("../../api/system.js", () => ({
   getUiSettings: vi.fn().mockResolvedValue({ theme: "dark" }),
   saveUiSettings: vi.fn().mockResolvedValue({ theme: "light" }),
 }));
+vi.mock("../../api/accounts.js", () => ({
+  listAccounts: vi.fn().mockResolvedValue({ sites: [] }),
+}));
 
 import * as authApi from "../../api/auth.js";
 import * as systemApi from "../../api/system.js";
