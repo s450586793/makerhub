@@ -32,6 +32,12 @@ export const routes = [
         meta: { title: "模型库 | makerhub" },
       },
       {
+        path: "models/:key(.*)",
+        name: "model-detail",
+        component: () => import("./pages/ModelDetailPage.vue"),
+        meta: { title: "模型详情 | makerhub" },
+      },
+      {
         path: "tasks",
         name: "tasks",
         component: () => import("./pages/TasksPage.vue"),
