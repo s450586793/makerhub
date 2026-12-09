@@ -10,7 +10,7 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session
 
-from makerhub.browser.gateway import PageResult
+from makerhub.browser.gateway import PageResult, ThreeMfAuthorization
 from makerhub.core.config import Settings, get_settings
 from makerhub.core.db import session_scope
 from makerhub.jobs.worker import JobContext
@@ -25,9 +25,13 @@ class FakeGateway:
         *,
         apis: dict[str, Any] | None = None,
         pages: dict[str, Any] | None = None,
+        authorizations: list[ThreeMfAuthorization | BaseException] | None = None,
     ) -> None:
         self.apis: dict[str, Any] = dict(apis or {})
         self.pages: dict[str, Any] = dict(pages or {})
+        self.authorizations: list[ThreeMfAuthorization | BaseException] = list(
+            authorizations or []
+        )
         self.calls: list[tuple[Any, ...]] = []
 
     def fetch_api(
@@ -63,6 +67,23 @@ class FakeGateway:
         if url not in self.pages:
             raise AssertionError(f"No fake page response configured for {url!r}")
         result = self.pages[url]
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    def authorize_3mf(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+    ) -> ThreeMfAuthorization:
+        """Record ``authorize_3mf`` call and pop the next configured authorization or error."""
+        self.calls.append(("authorize_3mf", site, model_id, instance_id))
+        if not self.authorizations:
+            raise AssertionError(
+                f"No fake 3MF authorization configured for {(site, model_id, instance_id)!r}"
+            )
+        result = self.authorizations.pop(0)
         if isinstance(result, BaseException):
             raise result
         return result
