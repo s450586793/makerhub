@@ -108,6 +108,10 @@ def set_setting(session, key: str, value: Any) -> None: ...
 
 # makerhub/core/app.py
 def create_app() -> FastAPI: ...             # 挂载各模块 router（每个模块 api.py 导出 `router`）
+
+# makerhub/core/deploy_guard.py（阶段 10 补齐，entrypoint-v1.sh 调用 `python -m makerhub check-deploy`）
+class DeploymentMismatch(MakerHubError): code = "deployment_mismatch"
+def assert_v1_deployment(*, library_dir: Path, engine: Engine, in_container: bool | None = None) -> None: ...
 ```
 
 ### B. sites（阶段 2）
@@ -191,7 +195,8 @@ JobKind = Literal["archive_model","discover_batch","download_3mf","sync_subscrip
                   "refresh_model","organize_local","render_preview"]
 class JobState(StrEnum): queued="queued"; running="running"; succeeded="succeeded"
                          failed="failed"; blocked="blocked"; cancelled="cancelled"
-# 表 jobs：设计文档 §5.6 字段 + dedupe_key text unique(部分索引：state in queued/running/blocked)
+# 表 jobs：设计文档 §5.6 字段 + dedupe_key + locked_by/heartbeat_at/started_at/finished_at/progress_percent/progress_message/result(jsonb)
+# HANDLER_MODULES: tuple[str, ...]（阶段 04–08 追加各自 handlers 模块路径）
 def enqueue(session, kind: JobKind, *, target: dict, site: SiteKey | None = None,
             priority: int = 0, parent_id: int | None = None, dedupe_key: str | None = None,
             max_attempts: int = 5) -> Job: ...              # dedupe 命中时返回已有 job
@@ -210,7 +215,7 @@ def run_worker(concurrency: int, *, stop: threading.Event) -> None: ...
 def decide(error: Exception, attempts: int, max_attempts: int) -> Decision: ...
 # Decision(action: Literal["retry","fail","block"], delay_s: float, gate: GateKind | None)
 # events.py
-def publish(session, topic: str, payload: dict) -> None: ...   # 写 job_events + pg_notify('makerhub_events')
+def publish(session, topic: str, payload: dict, *, job_id: int | None = None) -> int: ...   # 写 job_events + pg_notify('makerhub_events')，返回事件 id
 # SSE: GET /api/events  (text/event-stream, event=topic, data=json)
 ```
 
@@ -235,6 +240,8 @@ class SourceModel:      # 解析器输出 / 迁移输入的统一结构
 def upsert_source_model(session, src: SourceModel) -> Model: ...
 def add_file(session, model: Model, *, kind: str, rel_path: str, size: int, sha256: str,
              instance_id: str | None = None, state: str = "present") -> ModelFile: ...
+# 阶段 04 archive.pipeline 对外：discover_source(gateway, site, url, *, max_pages=50) / fetch_source_model(gateway, site, source_model_id)
+# 阶段 06 library.catalog 对外：model_card(session, model) -> dict；webui 组件 ModelCard.vue(prop: model)
 ```
 
 ## 阶段与顺序
