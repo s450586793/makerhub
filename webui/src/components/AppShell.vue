@@ -45,7 +45,7 @@
 <script setup>
 import { onMounted } from "vue";
 import { RouterLink, RouterView, useRouter } from "vue-router";
-import { Boxes, House, ScrollText, Settings } from "@lucide/vue";
+import { Boxes, House, ListTodo, ScrollText, Settings } from "@lucide/vue";
 import { NAV_ITEMS } from "../navigation.js";
 import { logout } from "../api/auth.js";
 import { clearSession, sessionState } from "../stores/session.js";
@@ -56,6 +56,7 @@ const router = useRouter();
 
 const iconMap = {
   House,
+  ListTodo,
   Settings,
   ScrollText,
 };

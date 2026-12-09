@@ -1,5 +1,6 @@
 export const NAV_ITEMS = [
   { name: "home", label: "首页", icon: "House", to: "/" },
+  { name: "tasks", label: "归档任务", icon: "ListTodo", to: "/tasks" },
   { name: "settings", label: "设置", icon: "Settings", to: "/settings" },
   { name: "logs", label: "日志", icon: "ScrollText", to: "/logs" },
 ];

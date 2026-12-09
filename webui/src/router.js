@@ -26,6 +26,12 @@ export const routes = [
         meta: { title: "首页 | makerhub" },
       },
       {
+        path: "tasks",
+        name: "tasks",
+        component: () => import("./pages/TasksPage.vue"),
+        meta: { title: "归档任务 | makerhub" },
+      },
+      {
         path: "settings",
         name: "settings",
         component: () => import("./pages/SettingsPage.vue"),
