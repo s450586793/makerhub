@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 import re
@@ -20,13 +20,19 @@ from makerhub.accounts.gates import (
     GateState,
     gate_key,
     get_gate,
+    mark_ok,
     mark_rechecking,
     trip_gate,
 )
 from makerhub.accounts.service import recheck
-from makerhub.archive.quota import QuotaExhausted, next_reset_at, reserve_three_mf_slot
+from makerhub.archive.quota import next_reset_at, reserve_3mf_slot
 from makerhub.browser.captcha import challenge_config
-from makerhub.browser.errors import AuthExpired, BrowserError, CloudflareChallenge
+from makerhub.browser.errors import (
+    AuthExpired,
+    BrowserError,
+    CloudflareChallenge,
+    VerificationRequired,
+)
 from makerhub.browser.gateway import get_gateway
 from makerhub.core.db import session_scope
 from makerhub.core.errors import MakerHubError
@@ -164,12 +170,8 @@ def next_quota_reset(now: datetime) -> datetime:
     return next_reset_at(now)
 
 
-def _default_reserve_quota(session: Session, site: SiteKey) -> bool:
-    try:
-        reserve_three_mf_slot(session, site)
-        return True
-    except QuotaExhausted:
-        return False
+def _trip_kind(kinds: Sequence[GateKind]) -> GateKind:
+    return "three_mf" if "three_mf" in kinds else kinds[0]
 
 
 @dataclass
@@ -186,6 +188,8 @@ class CaptchaSession:
     error_code: str | None = None
     expires_at: datetime | None = None
     retry_after: datetime | None = None
+    submitted: set[str] = field(default_factory=set)
+    quota_reserved: bool = False
 
     def to_public(self) -> dict[str, Any]:
         """Serialize session into the fixed public API/SSE dictionary."""
@@ -216,7 +220,7 @@ class VerificationManager:
         session_factory: Callable[[], Any] = session_scope,
         gateway_factory: Callable[[], Any] = get_gateway,
         recheck_fn: Callable[[SiteKey, GateKind], Any] = recheck,
-        reserve_quota: Callable[[Session, SiteKey], bool] = _default_reserve_quota,
+        reserve_quota: Callable[[Session, SiteKey], bool] = reserve_3mf_slot,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._session_factory = session_factory
@@ -352,6 +356,226 @@ class VerificationManager:
                 cap_session.message = "MakerWorld 未返回有效验证码配置。"
                 cap_session.retry_after = self._now() + timedelta(seconds=FAILURE_COOLDOWN_S)
                 return self._emit(db, cap_session)
+
+    def _fail_session(
+        self,
+        db: Session,
+        cap_session: CaptchaSession,
+        *,
+        error_code: str,
+        message: str | None,
+        retry_after: datetime,
+    ) -> dict[str, Any]:
+        cap_session.status = "failed"
+        cap_session.error_code = error_code
+        cap_session.message = message
+        cap_session.retry_after = retry_after
+        cap_session.challenge = None
+        cap_session.challenge_id = None
+        cap_session.expires_at = None
+        return self._emit(db, cap_session)
+
+    def _cancel_session(self, db: Session, cap_session: CaptchaSession) -> dict[str, Any]:
+        cap_session.status = "cancelled"
+        cap_session.challenge = None
+        cap_session.challenge_id = None
+        cap_session.expires_at = None
+        cap_session.error_code = None
+        cap_session.retry_after = None
+        cap_session.message = None
+        return self._emit(db, cap_session)
+
+    def _expire_session(self, db: Session, cap_session: CaptchaSession) -> dict[str, Any]:
+        cap_session.status = "expired"
+        cap_session.challenge = None
+        cap_session.challenge_id = None
+        return self._emit(db, cap_session)
+
+    def complete(
+        self,
+        site: SiteKey,
+        challenge_id: str,
+        proof: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Submit a solved GeeTest proof, reserve quota, and recover site gates."""
+        with self._lock_for(site):
+            cap_session = self._sessions.get(site)
+            if cap_session is None:
+                raise VerificationSessionError("verification_session_not_found")
+
+            if challenge_id in cap_session.submitted and cap_session.status in (
+                "verifying",
+                "completed",
+            ):
+                return cap_session.to_public()
+
+            now = self._now()
+            if (
+                cap_session.status == "challenge"
+                and cap_session.expires_at is not None
+                and cap_session.expires_at <= now
+            ):
+                with self._session_factory() as db:
+                    return self._expire_session(db, cap_session)
+            if cap_session.status == "expired":
+                return cap_session.to_public()
+
+            if cap_session.status != "challenge" or challenge_id != cap_session.challenge_id:
+                raise VerificationSessionError("verification_stale_challenge")
+
+            expected_captcha_id = (cap_session.challenge or {}).get("captcha_id")
+            if not isinstance(proof, dict) or proof.get("captcha_id") != expected_captcha_id:
+                raise VerificationSessionError("verification_invalid_proof")
+
+            with self._session_factory() as db:
+                active_kinds = tuple(
+                    k
+                    for k in cap_session.kinds
+                    if get_gate(db, site, k).state == GateState.verification_required.value
+                )
+                if not active_kinds:
+                    return self._cancel_session(db, cap_session)
+
+                if not cap_session.quota_reserved:
+                    if not self._reserve_quota(db, site):
+                        return self._fail_session(
+                            db,
+                            cap_session,
+                            error_code="quota_exhausted",
+                            message="当日 3MF 下载额度已用尽。",
+                            retry_after=next_quota_reset(self._now()),
+                        )
+                    cap_session.quota_reserved = True
+
+                cap_session.submitted.add(challenge_id)
+                cap_session.status = "verifying"
+                cap_session.error_code = None
+                cap_session.retry_after = None
+                cap_session.message = None
+                self._emit(db, cap_session)
+
+            target = cap_session.target
+            assert target is not None
+            gateway = self._gateway_factory()
+            try:
+                gateway.submit_challenge(site, target.model_id, target.instance_id, proof)
+            except VerificationRequired:
+                return self._refetch_after_rejection(site, cap_session, gateway, target)
+            except (CloudflareChallenge, AuthExpired) as err:
+                with self._session_factory() as db:
+                    trip_gate(db, site, _trip_kind(active_kinds), err)
+                    return self._fail_session(
+                        db,
+                        cap_session,
+                        error_code=err.code,
+                        message=err.message,
+                        retry_after=self._now() + timedelta(seconds=FAILURE_COOLDOWN_S),
+                    )
+            except BrowserError as err:
+                with self._session_factory() as db:
+                    return self._fail_session(
+                        db,
+                        cap_session,
+                        error_code=err.code,
+                        message=err.message,
+                        retry_after=self._now() + timedelta(seconds=FAILURE_COOLDOWN_S),
+                    )
+
+            return self._recover_gates(site, cap_session, active_kinds)
+
+    def _refetch_after_rejection(
+        self,
+        site: SiteKey,
+        cap_session: CaptchaSession,
+        gateway: Any,
+        target: ChallengeTarget,
+    ) -> dict[str, Any]:
+        try:
+            raw = gateway.get_challenge(site, target.model_id, target.instance_id)
+        except (CloudflareChallenge, AuthExpired) as err:
+            with self._session_factory() as db:
+                trip_gate(db, site, _trip_kind(cap_session.kinds), err)
+                return self._fail_session(
+                    db,
+                    cap_session,
+                    error_code=err.code,
+                    message=err.message,
+                    retry_after=self._now() + timedelta(seconds=FAILURE_COOLDOWN_S),
+                )
+        except BrowserError as err:
+            with self._session_factory() as db:
+                return self._fail_session(
+                    db,
+                    cap_session,
+                    error_code=err.code,
+                    message=err.message,
+                    retry_after=self._now() + timedelta(seconds=FAILURE_COOLDOWN_S),
+                )
+
+        sanitized = public_challenge(raw)
+        if sanitized is not None:
+            with self._session_factory() as db:
+                cap_session.status = "challenge"
+                cap_session.challenge_id = uuid4().hex
+                cap_session.challenge = sanitized
+                cap_session.expires_at = self._now() + timedelta(seconds=SESSION_SECONDS)
+                cap_session.message = "验证未通过，已换一题，请重试。"
+                cap_session.error_code = None
+                cap_session.retry_after = None
+                return self._emit(db, cap_session)
+
+        with self._session_factory() as db:
+            return self._fail_session(
+                db,
+                cap_session,
+                error_code="challenge_unavailable",
+                message="MakerWorld 未返回有效验证码配置。",
+                retry_after=self._now() + timedelta(seconds=FAILURE_COOLDOWN_S),
+            )
+
+    def _recover_gates(
+        self,
+        site: SiteKey,
+        cap_session: CaptchaSession,
+        active_kinds: tuple[GateKind, ...],
+    ) -> dict[str, Any]:
+        need_browse_recheck = False
+        with self._session_factory() as db:
+            for kind in active_kinds:
+                gate = get_gate(db, site, kind)
+                if GateState(gate.state) in TRIPPED:
+                    mark_rechecking(db, site, kind)
+                if kind == "three_mf":
+                    mark_ok(db, site, kind)
+                elif kind == "browse":
+                    need_browse_recheck = True
+
+        browse_ok = True
+        browse_reason: str | None = None
+        if need_browse_recheck:
+            rechecked = self._recheck_fn(site, "browse")
+            if rechecked.state != GateState.ok.value:
+                browse_ok = False
+                browse_reason = rechecked.reason_code
+
+        with self._session_factory() as db:
+            if browse_ok:
+                cap_session.status = "completed"
+                cap_session.message = "验证已通过，队列已自动恢复。"
+                cap_session.challenge = None
+                cap_session.challenge_id = None
+                cap_session.expires_at = None
+                cap_session.error_code = None
+                cap_session.retry_after = None
+                return self._emit(db, cap_session)
+
+            return self._fail_session(
+                db,
+                cap_session,
+                error_code=browse_reason or "recheck_failed",
+                message="浏览门禁复测未通过，请稍后重试。",
+                retry_after=self._now() + timedelta(seconds=FAILURE_COOLDOWN_S),
+            )
 
     def current(self, site: SiteKey) -> dict[str, Any] | None:
         """Return the current session for ``site``, marking expired challenges first."""

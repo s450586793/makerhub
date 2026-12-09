@@ -113,6 +113,20 @@ def reserve_three_mf_slot(
     return int(used)
 
 
+def reserve_3mf_slot(
+    session: Session,
+    site: SiteKey,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    """Atomically reserve one daily 3MF authorization slot; return ``False`` if exhausted."""
+    try:
+        reserve_three_mf_slot(session, site, now=now)
+        return True
+    except QuotaExhausted:
+        return False
+
+
 def quota_status(
     session: Session,
     site: SiteKey,
