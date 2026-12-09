@@ -7,6 +7,7 @@ from urllib.parse import urlparse, urlunparse
 from sqlalchemy.orm import Session
 
 from makerhub.core.errors import MakerHubError
+from makerhub.core.redact import redact
 from makerhub.core.settings_store import get_setting, set_setting
 from makerhub.sites.profiles import SiteKey, get_site
 
@@ -33,7 +34,7 @@ def validate_proxy_url(value: str | None) -> str | None:
         parsed = urlparse(trimmed)
         port = parsed.port
     except ValueError as exc:
-        raise InvalidProxy(detail={"proxy": value}) from exc
+        raise InvalidProxy(detail={"proxy": mask_proxy(value)}) from exc
 
     if (
         parsed.scheme.lower() not in _ALLOWED_PROXY_SCHEMES
@@ -45,7 +46,7 @@ def validate_proxy_url(value: str | None) -> str | None:
         or parsed.query
         or parsed.fragment
     ):
-        raise InvalidProxy(detail={"proxy": value})
+        raise InvalidProxy(detail={"proxy": mask_proxy(value)})
 
     return trimmed
 
@@ -60,7 +61,7 @@ def mask_proxy(value: str | None) -> str | None:
     try:
         parsed = urlparse(trimmed)
     except ValueError:
-        return trimmed
+        return redact(trimmed)
     if parsed.password is None or "@" not in parsed.netloc:
         return trimmed
     _, host_port = parsed.netloc.rsplit("@", 1)

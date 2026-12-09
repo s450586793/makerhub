@@ -46,3 +46,14 @@ def test_mask_proxy_hides_password():
 
 def test_redact_hides_proxy_password():
     assert "s3cret" not in str(redact({"proxy": "http://u:s3cret@h:1"}))
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["ftp://user:s3cret@h:1", "http://user:s3cret@h:99999"],
+)
+def test_invalid_proxy_masks_password_in_detail(value):
+    with pytest.raises(InvalidProxy) as exc_info:
+        validate_proxy_url(value)
+    assert "s3cret" not in str(exc_info.value.detail)
+    assert "***" in exc_info.value.detail["proxy"]
