@@ -55,3 +55,18 @@ def test_retry_all_missing_filters_by_site(db_session, seed_model_files):
     assert retry_all_missing(db_session, site="global") == 1
     assert retry_all_missing(db_session, site="global") == 0
     assert retry_all_missing(db_session) == 2
+
+
+def test_missing_view_picks_latest_job_over_history(db_session, seed_model_files):
+    fid = seed_model_files(states=["missing"])[0]
+    old_job = retry_missing(db_session, fid)
+    old_job.state = "failed"
+    db_session.flush()
+
+    new_job = retry_missing(db_session, fid)
+    assert new_job.id > old_job.id
+
+    items, total = list_missing_three_mf(db_session)
+    assert total == 1
+    assert items[0].job_id == new_job.id
+    assert items[0].job_state == "queued"

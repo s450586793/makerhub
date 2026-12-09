@@ -104,7 +104,7 @@ def list_missing_three_mf(
         ).all()
         for job in latest_jobs:
             if job.dedupe_key is not None:
-                jobs_by_key[job.dedupe_key] = job
+                jobs_by_key.setdefault(job.dedupe_key, job)
 
     items: list[MissingThreeMf] = []
     for mf, model_title, src in rows:
