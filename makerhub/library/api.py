@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,11 @@ from makerhub.library.detail import (
     get_model_detail,
     list_comments,
 )
+from makerhub.library.files import (
+    get_model_attachment,
+    get_model_file,
+    resolve_archive_path,
+)
 from makerhub.library.flags import (
     batch_soft_delete,
     flags_snapshot,
@@ -32,7 +38,8 @@ from makerhub.library.flags import (
 )
 from makerhub.library.keys import resolve_model_key
 
-router = APIRouter(prefix="/api", tags=["library"])
+router = APIRouter(tags=["library"])
+_api_router = APIRouter(prefix="/api", tags=["library"])
 
 
 class ModelFlagUpdateRequest(BaseModel):
@@ -49,7 +56,7 @@ class ModelBatchDeleteRequest(BaseModel):
 
 
 # Facet routes must be declared before /models/{key:path}.
-@router.get("/models/tags")
+@_api_router.get("/models/tags")
 def get_model_tags(
     q: str = Query("", max_length=200),
     limit: int = Query(50, ge=1, le=100),
@@ -61,7 +68,7 @@ def get_model_tags(
     return list_tags(session, q=q, limit=limit)
 
 
-@router.get("/models/authors")
+@_api_router.get("/models/authors")
 def get_model_authors(
     q: str = Query("", max_length=200),
     limit: int = Query(20, ge=1, le=100),
@@ -74,7 +81,7 @@ def get_model_authors(
 
 
 # Static and flag routes must be declared before /models/{key:path}.
-@router.get("/models/flags")
+@_api_router.get("/models/flags")
 def get_model_flags(
     _identity: auth.Identity = auth.require_permission("models_read"),
     session: Session = Depends(get_session),
@@ -84,7 +91,7 @@ def get_model_flags(
     return flags_snapshot(session)
 
 
-@router.post("/models/flags/{flag}")
+@_api_router.post("/models/flags/{flag}")
 def update_model_flag(
     flag: str,
     payload: ModelFlagUpdateRequest,
@@ -104,7 +111,7 @@ def update_model_flag(
     }
 
 
-@router.post("/models/delete")
+@_api_router.post("/models/delete")
 def delete_models(
     payload: ModelBatchDeleteRequest,
     _identity: auth.Identity = auth.require_user(),
@@ -115,8 +122,8 @@ def delete_models(
     return batch_soft_delete(session, payload.model_dirs)
 
 
-@router.get("/models")
-@router.get("/models/light")
+@_api_router.get("/models")
+@_api_router.get("/models/light")
 def get_models(
     q: str = Query("", max_length=200),
     source: SourceFilter = Query("all"),
@@ -171,7 +178,7 @@ def get_models(
     }
 
 
-@router.get("/models/{key:path}/comments")
+@_api_router.get("/models/{key:path}/comments")
 def get_model_comments(
     key: str,
     offset: int = Query(0, ge=0),
@@ -185,7 +192,35 @@ def get_model_comments(
     return list_comments(session, model, offset=offset, limit=limit)
 
 
-@router.get("/models/{key:path}")
+@_api_router.get("/models/{key:path}/files/{file_id}")
+def download_model_file(
+    key: str,
+    file_id: int,
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> FileResponse:
+    """Download a single model file as an attachment."""
+    del _identity
+    model = resolve_model_key(session, key)
+    record, path = get_model_file(session, model, file_id)
+    return FileResponse(path, filename=record.title, content_disposition_type="attachment")
+
+
+@_api_router.get("/models/{key:path}/attachments/{attachment_id}")
+def download_model_attachment(
+    key: str,
+    attachment_id: int,
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> FileResponse:
+    """Download a single model attachment as an attachment."""
+    del _identity
+    model = resolve_model_key(session, key)
+    record, path = get_model_attachment(session, model, attachment_id)
+    return FileResponse(path, filename=record.name, content_disposition_type="attachment")
+
+
+@_api_router.get("/models/{key:path}")
 def get_model(
     key: str,
     _identity: auth.Identity = auth.require_permission("models_read"),
@@ -195,3 +230,17 @@ def get_model(
     del _identity
     model = resolve_model_key(session, key)
     return get_model_detail(session, model)
+
+
+router.include_router(_api_router)
+
+
+@router.get("/archive/{asset_path:path}")
+def get_archive_asset(
+    asset_path: str,
+    _identity: auth.Identity = auth.require_permission("models_read"),
+) -> FileResponse:
+    """Serve an archived library asset inline (e.g., images) with path-traversal protection."""
+    del _identity
+    path = resolve_archive_path(asset_path)
+    return FileResponse(path, filename=path.name, content_disposition_type="inline")
