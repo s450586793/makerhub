@@ -1,7 +1,7 @@
 # MakerHub v1.0 重写设计
 
 - 日期：2026-12-10
-- 状态：待审批
+- 状态：待审批（已纳入审阅意见与用户答复）
 - 基线：`v0.23.5`（`main@21c3ce3`）
 - 目标版本：`v1.0.0`（major，不兼容升级 + 一次性迁移）
 
@@ -77,7 +77,9 @@ MakerHub 是面向 NAS 的 MakerWorld 私有归档与订阅系统。`v0.x` 在 8
 | 方式 | 取舍 |
 |---|---|
 | 原地接管旧目录 | 不搬文件、可回退，但新规范要兼容旧格式 |
-| **新目录规范 + 一次性迁移脚本（已选）** | 结构干净；迁移需要搬文件，故默认复制不移动以保留回退 |
+| **新目录规范 + 一次性迁移脚本（已选）** | | **新目录规范 + 一次性迁移脚本（已选）** | 结构干净；迁移复制文件（不硬链接），验收通过后由单独的清理步骤删除旧数据 |
+
+切换方式：**v0 与 v1 不同时运行**。先在 v0 运行中执行 `--dry-run`，然后停 v0 → 正式迁移 → 启动 v1。清理前可随时停 v1、重启 v0 回退。
 
 ## 5. 已决定的设计
 
@@ -137,7 +139,8 @@ rate_limited → (到 retry_at 自动) → rechecking
 - 实现沿用 v0 已验证的路径（`account_manual_verification.py` + `AccountVerificationDialog.vue` + `makerworld_captcha.challenge_config / encode_proof / fetch_authorization`）：后端经浏览器网关取题 → 前端加载 MW 官方验证组件渲染 → 用户作答 → 后端提交 proof 完成授权 → 自动复测 → 门禁 `ok` → 队列恢复。
 - 多站点同时需要验证时各显示一张卡片，标明站点。
 - 卡片会话有过期时间（沿用 10 分钟），过期自动重新取题；同一站点同时只有一个会话。
-- `cloudflare_challenge` 与 `auth_expired` 无法内嵌作答：卡片位置显示说明并提供 CloakBrowser 公开地址（`MAKERHUB_CLOAKBROWSER_PUBLIC_URL`）的直达链接。
+- `cloudflare_challenge` 与 `auth_expired` 无法做成 MW 卡片（Cloudflare 验证绑定其域名）：卡片位置以 iframe **嵌入对应站点 profile 的 CloakBrowser 窗口**（`MAKERHUB_CLOAKBROWSER_PUBLIC_URL`），由用户在其中手动完成；若 CloakBrowser 禁止被嵌入，则降级为直达链接。完成后系统自动复测。系统不代替用户点击或作答。
+- 3MF 验证卡片和 Cloudflare 窗口均适用于 `three_mf_gate` 与 `browse_gate`：哪个门禁被拦，就按其拦截类型显示对应卡片。
 
 ### 5.6 任务队列 `jobs`
 
@@ -149,7 +152,7 @@ rate_limited → (到 retry_at 自动) → rechecking
 
 ### 5.7 数据模型与新目录规范
 
-- 表：`models`（来源、源 ID、URL、标题、作者、描述、标签、统计、flags、`raw_source_payload`、目录路径）、`model_files`（类型、配置/实例 ID、相对路径、大小、sha256、状态 present/missing/verification_required）、`model_images`、`model_attachments`、`comments`、`subscriptions`、`accounts`、`account_gates`、`api_tokens`、`shares`、`settings`、`logs`。
+- 表：`models`（标题、作者、描述、标签、flags、目录路径）、`model_sources`（一个模型可有多个来源：site、源 ID、URL、统计、`raw_source_payload`、源端删除状态；同时承接 Issue #8「本地修改版 3MF 合并到原模型」）、`model_files`（类型、配置/实例 ID、相对路径、大小、sha256、状态 present/missing/verification_required）、`model_images`、`model_attachments`、`comments`、`subscriptions`、`accounts`、`account_gates`、`api_tokens`、`shares`、`settings`、`logs`。
 - **数据库是唯一数据源**；不再写 `meta.json` 作为运行期依赖（可选导出备份）。
 - 新目录规范（相对数据根 `/app/library`）：
 
@@ -161,18 +164,34 @@ local/<uuid>/
 ```
 
 - 文件名保留可读原名并去除非法字符；同名冲突加短 hash 后缀。
+- 写入规则：已有文件不原地修改，写临时文件后原子替换。
+- 本地导入监听入口为 `/app/library/inbox`，整理后的文件移动到 `local/<uuid>/`。
+- 一个模型挂在多个来源下时，目录归属其首个来源；v0 中已合并的记录保持合并，迁移不做自动跨站去重。
 
 ### 5.8 迁移脚本 `scripts/migrate_from_v0.py`
 
-- 输入：旧数据根（v0 `/app/data`）、旧 Postgres（读取 flags、订阅、账号、Token、设置）；输出：新数据根 + 新 Postgres。
-- **默认复制不移动**，旧目录与旧库只读访问，绝不修改。
-- 启动前估算所需磁盘空间，不足则拒绝执行（提示可选 `--hardlink`，在同一文件系统上用硬链接替代复制）。
+- 输入：旧数据根（v0 `/app/data`，只读挂载）、旧库（同一 postgres 实例的 `makerhub` 库，读取 flags、订阅、账号、Token、设置）；输出：新数据根 `/app/library` + 新库 `makerhub_v1`（同一 postgres 实例）。
+- 运行方式：`docker compose run --rm makerhub-worker python scripts/migrate_from_v0.py migrate`。正式迁移前必须停 v0（脚本检测到 v0 容器在运行则拒绝，`--dry-run` 除外）。
+- **复制，不移动、不硬链接**。迁移阶段旧目录与旧库只读访问，绝不修改。
+- 每个文件复制后校验大小与 sha256，结果记录在 `migration_items`。
+- 启动前估算所需空间（源大小 + 10% 余量），不足则拒绝执行。
+  - 实测（2026-12-10）：旧归档 `/vol4/1000/entertainment/3D打印/makerhub` 为 **777G**，`/vol4` 剩余 **1.5T**，复制后剩余约 0.7T，空间足够。
+  - 新数据根建议放在 `/vol4/1000/entertainment/3D打印/makerhub-v1`。
+- 清理子命令 `scripts/migrate_from_v0.py cleanup`（用户要求「全部完成后删除原来的」）：
+  - 前置条件：`migrate` 报告失败数为 0，所有文件校验通过；v1 已启动并通过验收（脚本检查 v1 健康接口与 `models` 数量和报告一致）；必须带 `--confirm`。
+  - 删除内容：旧归档目录中已迁移且校验通过的模型目录、旧库 `makerhub`。未迁移的残留项（如旧入口 `/app/data/local` 中未整理的文件）不删除，在报告中列出。
+  - 删除后无法回退到 v0，文档与命令输出中明确提示。
 - `--dry-run`：只扫描并输出报告。
 - 断点续跑：每个模型迁移结果写入新库 `migration_items` 表，重跑跳过已成功项。
 - 迁移内容：模型元数据、图片、模型文件、附件、评论、flags（收藏/已打印/软删除/源端删除）、订阅、线上账号配置、代理、API Token、分享记录、用户设置。
 - 不迁移：任务队列、业务日志、Runtime Engine 状态、锁/marker/临时文件。缺失 3MF 由迁移后重新扫描 `model_files.state` 生成。
 - 结束输出报告（终端 + `migration-report.json`）：成功、跳过、缺文件、重复、失败明细。
-- 文档：`docs/MIGRATION.md`（前置条件、备份建议、compose 变更、执行命令、回退到 `v0.23.5` 的步骤）；README 新增「从 v0.x 升级」章节。
+- 文档：`docs/MIGRATION.md`（前置条件、空间估算、compose 变更、dry-run → 停 v0 → migrate → 启动 v1 → 验收 → cleanup 的完整步骤、cleanup 前回退到 `v0.23.5` 的步骤）；README 新增「从 v0.x 升级」章节。
+
+### 5.8.1 外部兼容
+
+- iOS 快捷指令上传接口、分享码协议（含接收 v0 实例分享）、`POST /api/archive` 等 API Token 接口：**路径与参数保持不变**，用户无需重装快捷指令。
+- 有效的旧分享码随迁移保留。
 
 ### 5.9 前端
 
@@ -182,7 +201,7 @@ local/<uuid>/
 
 ### 5.10 部署与发版
 
-- compose 仍为四容器；数据卷新增 `/app/library`（新数据根），迁移期间同时挂载旧 `/app/data`（只读）。
+- compose 仍为四容器；数据卷新增 `/app/library`（新数据根），迁移期间同时挂载旧 `/app/data`（只读），cleanup 后移除该挂载。DSN 改为 `makerhub_v1` 库，迁移脚本额外读取旧库 DSN。
 - 镜像 tag：`v1` 分支产出 `:v1-beta`，正式发版 `:v1.0.0` 并更新 `:latest`。
 - `v1.0.0` 发版前必须在 NAS 真实数据上完成一次 `--dry-run` 与一次完整迁移验收。
 
