@@ -56,6 +56,12 @@ export const routes = [
         meta: { title: "来源模型 | makerhub" },
       },
       {
+        path: "refresh",
+        name: "refresh",
+        component: () => import("./pages/RefreshPage.vue"),
+        meta: { title: "源端刷新 | makerhub" },
+      },
+      {
         path: "tasks",
         name: "tasks",
         component: () => import("./pages/TasksPage.vue"),

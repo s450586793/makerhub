@@ -26,6 +26,10 @@
         <span class="error-banner__text">{{ actionError }}</span>
       </div>
 
+      <div v-if="toastMessage" class="status-banner surface" role="status" data-test="refresh-toast">
+        <span>{{ toastMessage }}</span>
+      </div>
+
       <div v-if="detail.flags?.deleted" class="deleted-banner surface" role="status">
         <span>已在 MakerHub 删除</span>
         <button
@@ -109,6 +113,17 @@
               <span>已打印</span>
             </button>
 
+            <button
+              type="button"
+              class="btn"
+              data-test="refresh-source"
+              :disabled="refreshBusy"
+              @click="onRefreshSource"
+            >
+              <RefreshCw :size="15" aria-hidden="true" />
+              <span>{{ refreshBusy ? "刷新中..." : "刷新源端" }}</span>
+            </button>
+
             <a
               :href="downloadAllUrl(detail.id)"
               download
@@ -162,6 +177,7 @@ import {
   ExternalLink,
   Heart,
   Printer,
+  RefreshCw,
   RotateCcw,
 } from "@lucide/vue";
 import ModelGallery from "../components/library/ModelGallery.vue";
@@ -174,6 +190,7 @@ import {
   getModel,
   setFlag,
 } from "../api/library.js";
+import { refreshModel } from "../api/refresh.js";
 
 const route = useRoute();
 
@@ -182,7 +199,9 @@ const loading = ref(false);
 const notFound = ref(false);
 const loadError = ref("");
 const actionError = ref("");
+const toastMessage = ref("");
 const flagBusy = ref(false);
+const refreshBusy = ref(false);
 const busyFileId = ref(null);
 
 const routeKey = computed(() => {
@@ -264,6 +283,21 @@ async function onOpenBambu(fileId) {
   }
 }
 
+async function onRefreshSource() {
+  if (!detail.value || refreshBusy.value) return;
+  actionError.value = "";
+  toastMessage.value = "";
+  refreshBusy.value = true;
+  try {
+    await refreshModel(detail.value.id);
+    toastMessage.value = "已加入刷新队列";
+  } catch (err) {
+    actionError.value = err?.message || "刷新源端失败";
+  } finally {
+    refreshBusy.value = false;
+  }
+}
+
 function onAttachmentsChanged(nextAttachments) {
   if (detail.value) {
     detail.value.attachments = nextAttachments;
@@ -311,6 +345,12 @@ watch(routeKey, (next, prev) => {
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-color: var(--color-warning);
+}
+
+.status-banner {
+  padding: var(--space-3) var(--space-4);
+  border-color: var(--brand);
+  color: var(--brand);
 }
 
 .empty-state {

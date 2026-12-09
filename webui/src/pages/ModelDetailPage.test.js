@@ -8,8 +8,12 @@ vi.mock("../api/library.js", async (orig) => ({
   setFlag: vi.fn(),
   createBambuLink: vi.fn(),
 }));
+vi.mock("../api/refresh.js", () => ({
+  refreshModel: vi.fn(),
+}));
 
 import * as lib from "../api/library.js";
+import * as refreshApi from "../api/refresh.js";
 import ModelDetailPage from "./ModelDetailPage.vue";
 
 const makeDetail = (overrides = {}) => ({
@@ -122,4 +126,18 @@ it("shows not found state", async () => {
   );
   const w = await mountAt("/models/999");
   expect(w.text()).toContain("模型不存在");
+});
+
+it("refreshes source and shows toast", async () => {
+  lib.getModel.mockResolvedValue(
+    makeDetail({
+      flags: { favorite: false, printed: false, deleted: false, source_deleted: false },
+    }),
+  );
+  refreshApi.refreshModel.mockResolvedValueOnce({ job_ids: [10] });
+  const w = await mountAt("/models/5");
+  await w.find('[data-test="refresh-source"]').trigger("click");
+  await flushPromises();
+  expect(refreshApi.refreshModel).toHaveBeenCalledWith(5);
+  expect(w.find('[data-test="refresh-toast"]').text()).toContain("已加入刷新队列");
 });

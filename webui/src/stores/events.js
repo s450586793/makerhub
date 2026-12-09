@@ -4,6 +4,7 @@ export const EVENT_TOPICS = [
   "job.progress",
   "gate.updated",
   "verification.updated",
+  "refresh",
 ];
 
 const subscribers = new Set();

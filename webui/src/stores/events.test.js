@@ -34,6 +34,7 @@ describe("subscribeEvents", () => {
       "job.progress",
       "gate.updated",
       "verification.updated",
+      "refresh",
     ]);
 
     const a = vi.fn();
