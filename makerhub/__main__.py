@@ -16,6 +16,7 @@ from makerhub.core.app import uvicorn_options
 from makerhub.core.config import get_settings
 from makerhub.core.db import ensure_database, get_engine, run_migrations, schema_is_current
 from makerhub.jobs.worker import run_worker
+from makerhub.subscriptions.scheduler import run_due_subscriptions, start_scheduler
 
 
 def _prepare_database(database_url: str) -> None:
@@ -78,7 +79,12 @@ def _cmd_worker() -> int:
     with _stop_signals(stop):
         if not wait_for_schema():
             return 1
-        run_worker(get_settings().worker_concurrency, stop=stop)
+        scheduler = start_scheduler(stop, ticks=[run_due_subscriptions])
+        try:
+            run_worker(get_settings().worker_concurrency, stop=stop)
+        finally:
+            stop.set()
+            scheduler.join(timeout=2.0)
     return 0
 
 
