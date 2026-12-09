@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from makerhub.browser.gateway import PageResult, SessionStatus
+from makerhub.browser.gateway import PageResult, SessionStatus, ThreeMfAuthorization
 from makerhub.sites import SiteKey
 
 
@@ -76,3 +76,34 @@ class FakeGateway:
         """Record ``viewer_url`` call and return queued URL or ``None``."""
         self.calls.append(("viewer_url", site))
         return self._pop("viewer_url", site)
+
+    def authorize_3mf(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+    ) -> ThreeMfAuthorization:
+        """Record ``authorize_3mf`` call and return queued ``ThreeMfAuthorization``."""
+        self.calls.append(("authorize_3mf", site, model_id, instance_id))
+        return self._pop("authorize_3mf", site)
+
+    def get_challenge(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+    ) -> dict[str, Any]:
+        """Record ``get_challenge`` call and return queued challenge payload."""
+        self.calls.append(("get_challenge", site, model_id, instance_id))
+        return self._pop("get_challenge", site)
+
+    def submit_challenge(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+        proof: dict[str, Any],
+    ) -> ThreeMfAuthorization:
+        """Record ``submit_challenge`` call and return queued ``ThreeMfAuthorization``."""
+        self.calls.append(("submit_challenge", site, model_id, instance_id, proof))
+        return self._pop("submit_challenge", site)

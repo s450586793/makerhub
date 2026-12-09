@@ -3,17 +3,33 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import parse_qsl, urlparse, urlsplit
+from zoneinfo import ZoneInfo
 
-from urllib.parse import urlparse
-
+from makerhub.browser.captcha import (
+    challenge_config,
+    encode_proof,
+    is_daily_limit,
+    parse_download_url,
+)
 from makerhub.browser.client import CloakClient, CloakProfile, run_bridge
-from makerhub.browser.errors import AuthExpired, NetworkError, ParseError, raise_for_response
+from makerhub.browser.errors import (
+    AuthExpired,
+    NetworkError,
+    ParseError,
+    RateLimited,
+    VerificationRequired,
+    raise_for_response,
+)
 from makerhub.core.config import Settings, get_settings
 from makerhub.core.db import session_scope
 from makerhub.core.errors import MakerHubError
@@ -26,6 +42,8 @@ _STOP_TIMEOUT_S = 15.0
 _STOP_POLL_INTERVAL_S = 0.2
 _MIN_CONCURRENCY = 1
 _MAX_CONCURRENCY = 4
+_INSTANCE_ID_RE = re.compile(r"^[1-9][0-9]{0,19}$")
+_SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
 
 
 @dataclass(frozen=True)
@@ -53,11 +71,27 @@ class SessionStatus:
     display_name: str | None
 
 
+@dataclass
+class ThreeMfAuthorization:
+    """Authorized 3MF download URL and optional expiration timestamp."""
+
+    url: str
+    expires_at: datetime | None
+
+
 class InvalidTargetUrl(MakerHubError):
     """Raised when a target URL is not an allowed HTTPS URL for the site."""
 
     code = "invalid_target_url"
     message = "目标 URL 不在允许的站点域名范围内。"
+    http_status = 400
+
+
+class InvalidProof(MakerHubError):
+    """Raised when a submitted MakerWorld captcha proof is malformed."""
+
+    code = "invalid_proof"
+    message = "验证码结果无效，请重新验证。"
     http_status = 400
 
 
@@ -106,6 +140,26 @@ def _is_allowed_target_url(site_profile: SiteProfile, url: str) -> bool:
         return False
     host = parsed.hostname.lower()
     return any(host == d or host.endswith(f".{d}") for d in site_profile.allowed_domains)
+
+
+def _seconds_until_shanghai_midnight() -> int:
+    now = datetime.now(_SHANGHAI_TZ)
+    next_midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(1, int((next_midnight - now).total_seconds()))
+
+
+def _parse_url_expiry(url: str) -> datetime | None:
+    try:
+        query = urlsplit(url).query
+    except ValueError:
+        return None
+    for key, value in parse_qsl(query):
+        if key.lower() == "expires" and value:
+            try:
+                return datetime.fromtimestamp(int(float(value)), tz=timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                return None
+    return None
 
 
 def _default_proxy_resolver(site: SiteKey) -> str | None:
@@ -329,6 +383,199 @@ class BrowserGateway:
         headers = result.get("headers") or {}
         text = str(result.get("text") or "")
         return raise_for_response(site, status, headers, text, expect="json")
+
+    def _authorization_request(
+        self,
+        site: SiteKey,
+        instance_id: str,
+        proof_header: str | None = None,
+    ) -> tuple[str, Any]:
+        if not isinstance(instance_id, str) or not _INSTANCE_ID_RE.fullmatch(instance_id):
+            raise InvalidTargetUrl(detail={"site": site, "instance_id": instance_id})
+        path = f"/v1/design-service/instance/{instance_id}/f3mf?type=download&fileType=3mf"
+        url = same_origin_api_url(get_site(site), path)
+        headers = {"accept": "application/json, text/plain, */*"}
+        if proof_header:
+            headers["x-bbl-captcha-result"] = proof_header
+        # Single-shot bridge call: never retry on disconnect or timeout.
+        result = self._bridge(
+            site,
+            "fetch",
+            request={
+                "url": url,
+                "method": "GET",
+                "headers": headers,
+            },
+        )
+        status = int(result.get("status_code") or 0)
+        resp_headers = result.get("headers") or {}
+        text = str(result.get("text") or "")
+
+        if status == 418:
+            try:
+                parsed_418 = json.loads(text)
+            except (TypeError, ValueError):
+                parsed_418 = None
+            config = challenge_config(parsed_418)
+            if config is not None:
+                return ("challenge", config)
+
+        if is_daily_limit(text):
+            raise RateLimited(
+                detail={
+                    "retry_after_s": _seconds_until_shanghai_midnight(),
+                    "gate_kind": "three_mf",
+                }
+            )
+
+        payload = raise_for_response(
+            site,
+            status,
+            resp_headers,
+            text,
+            expect="json",
+            gate_kind="three_mf",
+        )
+        download_url = parse_download_url(payload)
+        if not download_url:
+            raise ParseError()
+        return (
+            "authorized",
+            ThreeMfAuthorization(url=download_url, expires_at=_parse_url_expiry(download_url)),
+        )
+
+    def authorize_3mf(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+    ) -> ThreeMfAuthorization:
+        """Request a single-shot 3MF download authorization URL for ``instance_id``."""
+        try:
+            kind, value = self._authorization_request(site, instance_id, None)
+        except MakerHubError as exc:
+            log_event(
+                "browser",
+                "info",
+                "three_mf_authorize",
+                site=site,
+                model_id=model_id,
+                instance_id=instance_id,
+                result=exc.code,
+            )
+            raise
+        if kind == "challenge":
+            log_event(
+                "browser",
+                "info",
+                "three_mf_authorize",
+                site=site,
+                model_id=model_id,
+                instance_id=instance_id,
+                result="verification_required",
+            )
+            raise VerificationRequired(detail={"site": site, "gate_kind": "three_mf"})
+        log_event(
+            "browser",
+            "info",
+            "three_mf_authorize",
+            site=site,
+            model_id=model_id,
+            instance_id=instance_id,
+            result="authorized",
+        )
+        return value
+
+    def get_challenge(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+    ) -> dict[str, Any]:
+        """Fetch MakerWorld official captcha config, or return existing authorization if not challenged."""
+        try:
+            kind, value = self._authorization_request(site, instance_id, None)
+        except MakerHubError as exc:
+            log_event(
+                "browser",
+                "info",
+                "three_mf_get_challenge",
+                site=site,
+                model_id=model_id,
+                instance_id=instance_id,
+                result=exc.code,
+            )
+            raise
+        result_code = "challenge" if kind == "challenge" else "authorized"
+        log_event(
+            "browser",
+            "info",
+            "three_mf_get_challenge",
+            site=site,
+            model_id=model_id,
+            instance_id=instance_id,
+            result=result_code,
+        )
+        if kind == "challenge":
+            return value
+        return {"authorization": value}
+
+    def submit_challenge(
+        self,
+        site: SiteKey,
+        model_id: str,
+        instance_id: str,
+        proof: dict[str, Any],
+    ) -> ThreeMfAuthorization:
+        """Validate and submit a MakerWorld official captcha proof to authorize 3MF download."""
+        captcha_id = proof.get("captcha_id") if isinstance(proof, dict) else None
+        try:
+            proof_header = encode_proof(proof, captcha_id)  # type: ignore[arg-type]
+        except ValueError as exc:
+            log_event(
+                "browser",
+                "info",
+                "three_mf_submit_challenge",
+                site=site,
+                model_id=model_id,
+                instance_id=instance_id,
+                result="invalid_proof",
+            )
+            raise InvalidProof() from exc
+        try:
+            kind, value = self._authorization_request(site, instance_id, proof_header)
+        except MakerHubError as exc:
+            log_event(
+                "browser",
+                "info",
+                "three_mf_submit_challenge",
+                site=site,
+                model_id=model_id,
+                instance_id=instance_id,
+                result=exc.code,
+            )
+            raise
+        if kind == "challenge":
+            log_event(
+                "browser",
+                "info",
+                "three_mf_submit_challenge",
+                site=site,
+                model_id=model_id,
+                instance_id=instance_id,
+                result="verification_required",
+            )
+            raise VerificationRequired(detail={"site": site, "gate_kind": "three_mf"})
+        log_event(
+            "browser",
+            "info",
+            "three_mf_submit_challenge",
+            site=site,
+            model_id=model_id,
+            instance_id=instance_id,
+            result="authorized",
+        )
+        return value
 
     def login_session_status(self, site: SiteKey) -> SessionStatus:
         """Check whether ``site`` has an active login session and resolve profile identity."""
