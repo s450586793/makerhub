@@ -19,6 +19,8 @@
       </div>
     </PageToolbar>
 
+    <AttentionPanel :compact="true" />
+
     <ArchiveSubmitForm @submitted="onArchiveSubmitted" />
 
     <p v-if="actionError" class="form-error" data-test="action-error">{{ actionError }}</p>
@@ -57,6 +59,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PageToolbar from '../components/PageToolbar.vue'
+import AttentionPanel from '../components/verification/AttentionPanel.vue'
 import ArchiveSubmitForm from '../components/archive/ArchiveSubmitForm.vue'
 import MissingThreeMfPanel from '../components/archive/MissingThreeMfPanel.vue'
 import JobTable from '../components/jobs/JobTable.vue'

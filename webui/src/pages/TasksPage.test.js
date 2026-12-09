@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 
 vi.mock('../api/jobs.js', () => ({ listJobs: vi.fn(), getJobCounts: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn() }))
@@ -11,9 +12,11 @@ vi.mock('../api/archive.js', () => ({
   getThreeMfQuota: vi.fn(),
 }))
 vi.mock('../stores/events.js', () => ({ subscribeEvents: vi.fn() }))
+vi.mock('../stores/attention.js', () => ({ useAttention: vi.fn() }))
 import * as api from '../api/jobs.js'
 import * as archiveApi from '../api/archive.js'
 import { subscribeEvents } from '../stores/events.js'
+import { useAttention } from '../stores/attention.js'
 import TasksPage from './TasksPage.vue'
 
 const counts = { queued: 1, running: 0, succeeded: 0, failed: 1, blocked: 0, cancelled: 0 }
@@ -27,6 +30,7 @@ beforeEach(() => {
   api.getJobCounts.mockResolvedValue({ counts: { ...counts, queued: 2 } })
   archiveApi.listMissing3mf.mockResolvedValue({ total: 0, items: [] })
   archiveApi.getThreeMfQuota.mockResolvedValue({ items: [] })
+  useAttention.mockReturnValue({ items: ref([]), error: ref(''), refresh: vi.fn() })
   subscribeEvents.mockImplementation((p, fn) => { onEvent = fn; return unsubscribe })
 })
 afterEach(() => vi.useRealTimers())
@@ -82,5 +86,28 @@ describe('TasksPage', () => {
     await w.find('[data-test="load-more"]').trigger('click'); await flushPromises()
     expect(api.listJobs).toHaveBeenLastCalledWith({ limit: 50, beforeId: 5 })
     expect(w.findAll('tbody tr')).toHaveLength(2); expect(w.find('[data-test="load-more"]').exists()).toBe(false)
+  })
+  it('tasks page shows compact attention panel', async () => {
+    const w = mount(TasksPage, {
+      global: {
+        stubs: {
+          AttentionPanel: {
+            name: 'AttentionPanel',
+            props: ['compact'],
+            template: "<section data-test='attention'/>",
+          },
+        },
+      },
+    })
+    await flushPromises()
+    const panel = w.findComponent({ name: 'AttentionPanel' })
+    expect(panel.exists()).toBe(true)
+    expect(panel.props('compact')).toBe(true)
+
+    const children = Array.from(w.find('.tasks-page').element.children)
+    const toolbarIdx = children.findIndex((el) => el.classList.contains('app-page-toolbar'))
+    const attentionIdx = children.findIndex((el) => el.getAttribute('data-test') === 'attention')
+    expect(toolbarIdx).toBeGreaterThanOrEqual(0)
+    expect(attentionIdx).toBe(toolbarIdx + 1)
   })
 })
