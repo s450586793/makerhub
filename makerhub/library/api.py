@@ -18,6 +18,12 @@ from makerhub.library.catalog import (
     list_tags,
     query_from_params,
 )
+from makerhub.library.detail import (
+    DETAIL_COMMENTS_PAGE_SIZE,
+    get_model_detail,
+    list_comments,
+)
+from makerhub.library.keys import resolve_model_key
 
 router = APIRouter(prefix="/api", tags=["library"])
 
@@ -101,3 +107,29 @@ def get_models(
             "sort": sort,
         },
     }
+
+
+@router.get("/models/{key:path}/comments")
+def get_model_comments(
+    key: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(DETAIL_COMMENTS_PAGE_SIZE, ge=1, le=100),
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """List paginated top-level comments with replies for a model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    return list_comments(session, model, offset=offset, limit=limit)
+
+
+@router.get("/models/{key:path}")
+def get_model(
+    key: str,
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Return full model detail by canonical ID or legacy key."""
+    del _identity
+    model = resolve_model_key(session, key)
+    return get_model_detail(session, model)

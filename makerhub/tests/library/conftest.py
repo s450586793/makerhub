@@ -180,7 +180,11 @@ def make_model(db_session, library_root: Path):
                 Comment(
                     model_id=model.id,
                     source_comment_id=item.get("source_comment_id", f"c{idx}"),
-                    parent_source_id=item.get("parent_source_id"),
+                    parent_source_id=(
+                        item.get("parent_source_id")
+                        if item.get("parent_source_id") is not None
+                        else item.get("parent")
+                    ),
                     author_name=item.get("author_name", "Commenter"),
                     author_avatar_url=item.get("author_avatar_url", ""),
                     content=item.get("content", ""),
