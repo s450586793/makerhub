@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from makerhub.core import auth
+from makerhub.core.config import get_settings
 from makerhub.core.db import get_session
 from makerhub.library.catalog import (
     DeletedMode,
@@ -25,6 +28,14 @@ from makerhub.library.detail import (
     get_model_detail,
     list_comments,
 )
+from makerhub.library.downloads import (
+    BAMBU_LINK_TTL_S,
+    THREE_MF_KINDS,
+    bambu_signature,
+    build_model_zip,
+    resolve_public_bambu_file,
+)
+from makerhub.library.errors import BambuRequires3mf
 from makerhub.library.files import (
     get_model_attachment,
     get_model_file,
@@ -37,6 +48,7 @@ from makerhub.library.flags import (
     validate_flag,
 )
 from makerhub.library.keys import resolve_model_key
+from makerhub.library.storage import safe_filename
 
 router = APIRouter(tags=["library"])
 _api_router = APIRouter(prefix="/api", tags=["library"])
@@ -53,6 +65,12 @@ class ModelBatchDeleteRequest(BaseModel):
     """Payload for soft-deleting one or more models by key."""
 
     model_dirs: list[str]
+
+
+class BambuStudioLinkRequest(BaseModel):
+    """Payload for generating a short-lived Bambu Studio download link."""
+
+    file_id: int
 
 
 # Facet routes must be declared before /models/{key:path}.
@@ -220,6 +238,62 @@ def download_model_attachment(
     return FileResponse(path, filename=record.name, content_disposition_type="attachment")
 
 
+@_api_router.get("/models/{key:path}/download-all")
+def download_model_all(
+    key: str,
+    background_tasks: BackgroundTasks,
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> FileResponse:
+    """Package all present model files and attachments into a zip archive."""
+    del _identity
+    model = resolve_model_key(session, key)
+    tmp_dir = get_settings().library_dir / ".tmp"
+    zip_path, download_name = build_model_zip(session, model, tmp_dir)
+    background_tasks.add_task(zip_path.unlink, missing_ok=True)
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=download_name,
+        content_disposition_type="attachment",
+    )
+
+
+@_api_router.post("/models/{key:path}/bambu-studio-link")
+def create_bambu_studio_link(
+    key: str,
+    payload: BambuStudioLinkRequest,
+    request: Request,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Generate a short-lived HMAC-signed public download URL for Bambu Studio."""
+    del _identity
+    model = resolve_model_key(session, key)
+    record, _path = get_model_file(session, model, payload.file_id)
+    if record.kind not in THREE_MF_KINDS:
+        raise BambuRequires3mf(detail={"kind": record.kind})
+
+    expires_at = int(time.time()) + BAMBU_LINK_TTL_S
+    sig = bambu_signature(session, record.id, expires_at)
+    file_name = safe_filename(record.title)
+    query = f"?expires={expires_at}&sig={quote(sig, safe='')}"
+    download_path = f"/api/public/bambu-studio/files/{record.id}/{quote(file_name, safe='')}{query}"
+    url = str(
+        request.url_for(
+            "public_bambu_studio_download_file",
+            file_id=record.id,
+            file_name=file_name,
+        )
+    ) + query
+    return {
+        "url": url,
+        "path": download_path,
+        "expires_at": expires_at,
+        "file_name": file_name,
+    }
+
+
 @_api_router.get("/models/{key:path}")
 def get_model(
     key: str,
@@ -230,6 +304,19 @@ def get_model(
     del _identity
     model = resolve_model_key(session, key)
     return get_model_detail(session, model)
+
+
+@_api_router.get("/public/bambu-studio/files/{file_id}/{file_name}")
+def public_bambu_studio_download_file(
+    file_id: int,
+    file_name: str,
+    expires: int = Query(0),
+    sig: str = Query(""),
+    session: Session = Depends(get_session),
+) -> FileResponse:
+    """Serve a 3MF file via an HMAC-signed temporary URL without session auth."""
+    record, path = resolve_public_bambu_file(session, file_id, file_name, expires, sig)
+    return FileResponse(path, media_type="model/3mf", filename=safe_filename(record.title))
 
 
 router.include_router(_api_router)
