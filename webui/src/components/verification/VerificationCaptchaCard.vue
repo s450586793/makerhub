@@ -16,7 +16,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import * as apiClient from "../../api/client.js";
+import { apiRequest } from "../../api/client.js";
 import { subscribeEvents } from "../../stores/events.js";
 import { describeError } from "../common/errorCopy.js";
 import { createCaptchaController } from "./captchaController.js";
@@ -132,14 +132,10 @@ function handleStateChange(nextState) {
 }
 
 onMounted(() => {
-  const request =
-    typeof apiClient.request === "function"
-      ? apiClient.request
-      : (method, path, body) => apiClient.apiRequest(path, { method, body });
-
   controller = createCaptchaController({
     site: props.item.site,
-    request,
+    request: (method, path, body) =>
+      apiRequest(path, body === undefined ? { method } : { method, body }),
     onChange: handleStateChange,
   });
   void controller.start();

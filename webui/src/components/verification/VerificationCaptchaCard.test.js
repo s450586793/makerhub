@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import VerificationCaptchaCard from "./VerificationCaptchaCard.vue";
-import { request } from "../../api/client.js";
+import { apiRequest } from "../../api/client.js";
 import { subscribeEvents } from "../../stores/events.js";
 import { createGeetestFrame } from "./geetestFrame.js";
 
-vi.mock("../../api/client.js", () => ({ request: vi.fn() }));
+vi.mock("../../api/client.js", () => ({ apiRequest: vi.fn() }));
 vi.mock("../../stores/events.js", () => ({
   subscribeEvents: vi.fn(() => vi.fn()),
 }));
@@ -57,12 +57,14 @@ describe("VerificationCaptchaCard", () => {
   });
 
   it("renders inline captcha without buttons", async () => {
-    request.mockResolvedValue(challengeState());
+    apiRequest.mockResolvedValue(challengeState());
     const w = mount(VerificationCaptchaCard, { props: { item } });
     await flushPromises();
 
     expect(w.text()).toContain("国内站 · MW 验证");
-    expect(request).toHaveBeenCalledWith("POST", "/api/verification/cn/session");
+    expect(apiRequest).toHaveBeenCalledWith("/api/verification/cn/session", {
+      method: "POST",
+    });
     expect(createGeetestFrame).toHaveBeenCalledWith(
       expect.objectContaining({
         container: w.find(".verification-captcha").element,
@@ -74,7 +76,7 @@ describe("VerificationCaptchaCard", () => {
   });
 
   it("submits proof from the official widget", async () => {
-    request
+    apiRequest
       .mockResolvedValueOnce(challengeState("c1"))
       .mockResolvedValueOnce({
         site: "cn",
@@ -90,10 +92,9 @@ describe("VerificationCaptchaCard", () => {
     await createGeetestFrame.mock.calls[0][0].onSuccess(proof);
     await flushPromises();
 
-    expect(request).toHaveBeenCalledWith(
-      "POST",
+    expect(apiRequest).toHaveBeenCalledWith(
       "/api/verification/cn/session/complete",
-      { challenge_id: "c1", proof },
+      { method: "POST", body: { challenge_id: "c1", proof } },
     );
     w.unmount();
   });
@@ -106,7 +107,7 @@ describe("VerificationCaptchaCard", () => {
       error_code: null,
       retry_after: null,
     };
-    request
+    apiRequest
       .mockResolvedValueOnce(challengeState("c1"))
       .mockResolvedValueOnce(completedState);
 
@@ -128,7 +129,7 @@ describe("VerificationCaptchaCard", () => {
     createGeetestFrame
       .mockReturnValueOnce(firstFrame)
       .mockReturnValueOnce(secondFrame);
-    request.mockResolvedValue(challengeState("c1"));
+    apiRequest.mockResolvedValue(challengeState("c1"));
 
     const w = mount(VerificationCaptchaCard, { props: { item } });
     await flushPromises();
@@ -142,7 +143,7 @@ describe("VerificationCaptchaCard", () => {
   });
 
   it("applies SSE session updates for its site", async () => {
-    request.mockResolvedValue(challengeState("c1"));
+    apiRequest.mockResolvedValue(challengeState("c1"));
     const w = mount(VerificationCaptchaCard, { props: { item } });
     await flushPromises();
 
@@ -163,7 +164,7 @@ describe("VerificationCaptchaCard", () => {
   });
 
   it("shows error status with typed reason and code on failure", async () => {
-    request.mockResolvedValue({
+    apiRequest.mockResolvedValue({
       site: "cn",
       status: "failed",
       challenge: null,
@@ -184,18 +185,18 @@ describe("VerificationCaptchaCard", () => {
   it("cleans up on unmount", async () => {
     const frame = { destroy: vi.fn() };
     createGeetestFrame.mockReturnValue(frame);
-    request.mockResolvedValue(challengeState("c1", 1000));
+    apiRequest.mockResolvedValue(challengeState("c1", 1000));
 
     const w = mount(VerificationCaptchaCard, { props: { item } });
     await flushPromises();
 
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
     w.unmount();
 
     expect(frame.destroy).toHaveBeenCalled();
     expect(unsubscribeMock).toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(3600000);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
   });
 });

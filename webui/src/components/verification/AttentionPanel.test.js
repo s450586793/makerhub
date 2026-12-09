@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { defineComponent } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import AttentionPanel from "./AttentionPanel.vue";
-import { request } from "../../api/client.js";
+import { apiRequest } from "../../api/client.js";
 import { subscribeEvents } from "../../stores/events.js";
 
 vi.mock("../../api/client.js", () => ({
-  request: vi.fn(),
+  apiRequest: vi.fn(),
 }));
 
 vi.mock("../../stores/events.js", () => ({
@@ -61,7 +61,7 @@ describe("AttentionPanel", () => {
   });
 
   it("renders nothing when empty", async () => {
-    request.mockResolvedValue({ items: [] });
+    apiRequest.mockResolvedValue({ items: [] });
     const w = mountPanel();
     wrappers.push(w);
     await flushPromises();
@@ -70,7 +70,7 @@ describe("AttentionPanel", () => {
   });
 
   it("renders cards by type", async () => {
-    request.mockResolvedValue({
+    apiRequest.mockResolvedValue({
       items: [
         {
           key: "cn:captcha",
@@ -109,7 +109,7 @@ describe("AttentionPanel", () => {
   });
 
   it("formats rate limited retry in Asia/Shanghai", async () => {
-    request.mockResolvedValue({
+    apiRequest.mockResolvedValue({
       items: [
         {
           key: "intl:rate_limited",
@@ -129,7 +129,7 @@ describe("AttentionPanel", () => {
   });
 
   it("shows typed load error", async () => {
-    request.mockRejectedValue(new Error("代理连接被重置"));
+    apiRequest.mockRejectedValue(new Error("代理连接被重置"));
     const w = mountPanel();
     wrappers.push(w);
     await flushPromises();
@@ -139,7 +139,7 @@ describe("AttentionPanel", () => {
   });
 
   it("refreshes when a card resolves", async () => {
-    request.mockResolvedValue({
+    apiRequest.mockResolvedValue({
       items: [
         {
           key: "cn:captcha",
@@ -152,16 +152,16 @@ describe("AttentionPanel", () => {
     const w = mountPanel();
     wrappers.push(w);
     await flushPromises();
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
 
     w.findComponent(CaptchaStub).vm.$emit("resolved");
     await flushPromises();
 
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(apiRequest).toHaveBeenCalledTimes(2);
   });
 
   it("compact adds modifier class", async () => {
-    request.mockResolvedValue({
+    apiRequest.mockResolvedValue({
       items: [
         {
           key: "cn:recheck",

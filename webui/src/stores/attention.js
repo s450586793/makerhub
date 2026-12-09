@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted, ref } from "vue";
-import * as apiClient from "../api/client.js";
+import { apiRequest } from "../api/client.js";
 import { subscribeEvents } from "./events.js";
 
 const DEBOUNCE_MS = 300;
@@ -11,18 +11,9 @@ let refCount = 0;
 let unsubscribe = null;
 let debounceTimer = null;
 
-function performRequest(method, path, body) {
-  if (typeof apiClient.request === "function") {
-    return body === undefined
-      ? apiClient.request(method, path)
-      : apiClient.request(method, path, body);
-  }
-  return apiClient.apiRequest(path, { method, body });
-}
-
 export async function refresh() {
   try {
-    const data = await performRequest("GET", "/api/verification/attention");
+    const data = await apiRequest("/api/verification/attention");
     items.value = Array.isArray(data?.items) ? data.items : [];
     error.value = "";
   } catch (err) {

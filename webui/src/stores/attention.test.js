@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { defineComponent } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
-import { request } from "../api/client.js";
+import { apiRequest } from "../api/client.js";
 import { subscribeEvents, EVENT_TOPICS } from "./events.js";
 import { useAttention } from "./attention.js";
 
 vi.mock("../api/client.js", () => ({
-  request: vi.fn(),
+  apiRequest: vi.fn(),
 }));
 
 const unsubscribeSpy = vi.fn();
@@ -50,15 +50,15 @@ describe("useAttention", () => {
   });
 
   it("shares one fetch between consumers and refreshes on SSE with debounce", async () => {
-    request.mockResolvedValue({ items: [] });
+    apiRequest.mockResolvedValue({ items: [] });
     const A = defineComponent({ setup: () => useAttention(), render: () => null });
     const a = mount(A);
     const b = mount(A);
     mounted.push(a, b);
     await flushPromises();
 
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith("GET", "/api/verification/attention");
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+    expect(apiRequest).toHaveBeenCalledWith("/api/verification/attention");
     expect(subscribeEvents).toHaveBeenCalledTimes(1);
 
     const [prefixes, onEvent] = subscribeEvents.mock.calls[0];
@@ -67,10 +67,10 @@ describe("useAttention", () => {
     onEvent("gate.updated", {});
     onEvent("verification.updated", {});
     await vi.advanceTimersByTimeAsync(299);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     await flushPromises();
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(apiRequest).toHaveBeenCalledTimes(2);
 
     a.unmount();
     expect(unsubscribeSpy).not.toHaveBeenCalled();
@@ -85,13 +85,13 @@ describe("useAttention", () => {
   });
 
   it("sets typed error message on fetch failure and clears on subsequent success", async () => {
-    request.mockRejectedValueOnce(new Error("代理连接被重置"));
+    apiRequest.mockRejectedValueOnce(new Error("代理连接被重置"));
     const { result } = mountConsumer();
     await flushPromises();
 
     expect(result.error.value).toBe("无法获取待处理事项：代理连接被重置");
 
-    request.mockResolvedValueOnce({ items: [{ key: "cn:info", card: "info" }] });
+    apiRequest.mockResolvedValueOnce({ items: [{ key: "cn:info", card: "info" }] });
     await result.refresh();
 
     expect(result.error.value).toBe("");
