@@ -20,7 +20,7 @@ from makerhub.core.users import User
 from makerhub.library.storage import LibraryPaths
 from makerhub.migration.copy import copy_model_files
 from makerhub.migration.models import ItemKind, ItemState, MigrationFile, MigrationItem, get_or_create_item, model_source_key
-from makerhub.migration.scan import ScannedModel, scan_model_dir
+from makerhub.migration.scan import ScanResult, ScannedModel, scan_legacy_root, scan_model_dir
 from makerhub.migration.targets import flags_for, import_model
 from makerhub.sharing.models import Share
 from makerhub.subscriptions.models import Subscription
@@ -253,3 +253,9 @@ def subscription_rows() -> Callable[[Any], list[Subscription]]:
 def share_rows() -> Callable[[Any], list[Share]]:
     """Return a helper that lists all ``Share`` rows."""
     return lambda session: list(session.scalars(select(Share)).all())
+
+
+@pytest.fixture
+def scan_result(v0_tree: V0Fixture, library_root: Path) -> ScanResult:
+    """Scan the synthetic v0 archive tree against ``library_root``."""
+    return scan_legacy_root(v0_tree.root, library_paths=LibraryPaths(library_root))
