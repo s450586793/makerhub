@@ -46,7 +46,10 @@ class Base(DeclarativeBase):
 
 
 # Populated by subsequent stages/tasks as ORM model modules are added.
-MODEL_MODULES: tuple[str, ...] = ()
+MODEL_MODULES: tuple[str, ...] = (
+    "makerhub.core.settings_store",
+    "makerhub.core.logs",
+)
 
 _engines: dict[str, Engine] = {}
 _engines_lock = threading.Lock()
