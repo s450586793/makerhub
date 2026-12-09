@@ -1,0 +1,76 @@
+"""HTTP API endpoints for the MakerHub v1 model library catalog."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from makerhub.core import auth
+from makerhub.core.db import get_session
+from makerhub.library.catalog import (
+    DeletedMode,
+    SortKey,
+    SourceFilter,
+    list_models,
+    query_from_params,
+)
+
+router = APIRouter(prefix="/api", tags=["library"])
+
+
+@router.get("/models")
+@router.get("/models/light")
+def get_models(
+    q: str = Query("", max_length=200),
+    source: SourceFilter = Query("all"),
+    tag: str = Query(""),
+    author: str = Query(""),
+    sort: SortKey = Query("collectDate"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(8, ge=1, le=120),
+    limit: int = Query(0, ge=0, le=2000),
+    favorite: bool | None = Query(None),
+    printed: bool | None = Query(None),
+    missing_3mf: bool = Query(False),
+    source_deleted: bool = Query(False),
+    deleted: DeletedMode = Query("exclude"),
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """List models with search, filtering, sorting, and pagination."""
+    del _identity
+    query = query_from_params(
+        q=q,
+        source=source,
+        tag=tag,
+        author=author,
+        sort=sort,
+        page=page,
+        page_size=page_size,
+        limit=limit,
+        favorite=favorite,
+        printed=printed,
+        missing_3mf=missing_3mf,
+        source_deleted=source_deleted,
+        deleted=deleted,
+    )
+    result = list_models(session, query)
+    return {
+        "items": result.items,
+        "count": len(result.items),
+        "filtered_total": result.filtered_total,
+        "total": result.total,
+        "page": result.page,
+        "page_size": result.page_size,
+        "has_more": result.has_more,
+        "source_counts": result.source_counts,
+        "filters": {
+            "q": q,
+            "source": source,
+            "tag": tag,
+            "author": author,
+            "sort": sort,
+        },
+    }
