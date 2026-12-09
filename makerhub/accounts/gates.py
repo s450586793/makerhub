@@ -105,6 +105,23 @@ def is_open(session: Session, site: SiteKey, kind: GateKind) -> bool:
     return gate.state in _OPEN_STATES
 
 
+def _emit(session: Session, gate: AccountGate) -> None:
+    # Allow monkeypatching gates.publish in tests while deferring the import to avoid an accounts <-> jobs cycle.
+    publish_fn = globals().get("publish")
+    if publish_fn is None:
+        from makerhub.jobs.events import publish as publish_fn
+    publish_fn(
+        session,
+        "gate.updated",
+        {
+            "site": gate.site,
+            "kind": gate.kind,
+            "state": gate.state,
+            "reason_code": gate.reason_code,
+        },
+    )
+
+
 def _notify_if_changed(
     session: Session,
     gate: AccountGate,
@@ -155,6 +172,7 @@ def trip_gate(
     )
     gate.updated_at = now
     session.flush()
+    _emit(session, gate)
     _notify_if_changed(session, gate, previous_state)
     return gate
 
@@ -171,6 +189,7 @@ def mark_rechecking(session: Session, site: SiteKey, kind: GateKind) -> AccountG
     gate.state = GateState.rechecking.value
     gate.updated_at = utcnow()
     session.flush()
+    _emit(session, gate)
     _notify_if_changed(session, gate, previous_state)
     return gate
 
@@ -188,6 +207,7 @@ def mark_ok(session: Session, site: SiteKey, kind: GateKind) -> AccountGate:
     gate.recheck_from = None
     gate.updated_at = utcnow()
     session.flush()
+    _emit(session, gate)
     unblock(session, gate_key(site, kind))
     _notify_if_changed(session, gate, previous_state)
     return gate
@@ -210,6 +230,7 @@ def restore_after_recheck(
         gate.reason_code = reason_code
     gate.updated_at = utcnow()
     session.flush()
+    _emit(session, gate)
     _notify_if_changed(session, gate, previous_state)
     return gate
 
@@ -225,5 +246,6 @@ def reset_gate(session: Session, site: SiteKey, kind: GateKind) -> AccountGate:
     gate.recheck_from = None
     gate.updated_at = utcnow()
     session.flush()
+    _emit(session, gate)
     _notify_if_changed(session, gate, previous_state)
     return gate
