@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from croniter import CroniterError, croniter
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from makerhub.archive.discovery import DiscoveryResult
+from makerhub.browser.errors import BrowserError
 from makerhub.core.db import utcnow
 from makerhub.core.errors import MakerHubError
+from makerhub.core.redact import redact
 from makerhub.core.settings_store import get_setting, set_setting
 from makerhub.jobs.models import Job, JobState
-from makerhub.jobs.queue import cancel
-from makerhub.subscriptions.models import Subscription
+from makerhub.jobs.queue import cancel, enqueue
+from makerhub.library.models import ModelSource
+from makerhub.subscriptions.models import Subscription, SubscriptionItem
 from makerhub.subscriptions.urls import (
     SourceRef,
     SubscriptionUrlUnsupported,
@@ -28,12 +32,15 @@ __all__ = [
     "SubscriptionDuplicate",
     "SubscriptionNotFound",
     "SubscriptionUrlUnsupported",
+    "SyncOutcome",
+    "apply_discovery",
     "create_subscription",
     "delete_subscription",
     "get_defaults",
     "get_subscription",
     "list_subscriptions",
     "next_run_after",
+    "record_sync_error",
     "save_defaults",
     "update_subscription",
     "validate_cron",
@@ -291,4 +298,162 @@ def delete_subscription(session: Session, sub_id: int) -> None:
     for job_id in job_ids:
         cancel(session, job_id)
     session.delete(sub)
+    session.flush()
+
+
+_REENQUEUE_COOLDOWN = timedelta(hours=24)
+
+
+@dataclass
+class SyncOutcome:
+    """Summary counts produced by applying a subscription discovery result."""
+
+    discovered: int
+    new: int
+    removed: int
+    enqueued: int
+    complete: bool
+
+
+def _aware_utc(ts: datetime) -> datetime:
+    return ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
+
+
+def _update_subscription_owner(sub: Subscription, discovered: DiscoveryResult) -> None:
+    owner = getattr(discovered, "owner", None)
+    if isinstance(owner, dict):
+        name = owner.get("name")
+        avatar = owner.get("avatar_url")
+        if name:
+            sub.owner_name = str(name)
+        if avatar:
+            sub.avatar_url = str(avatar)
+        return
+    source_name = getattr(discovered, "source_name", None)
+    if (
+        sub.kind in ("author", "favorites")
+        and source_name
+        and not str(source_name).startswith("http")
+    ):
+        sub.owner_name = str(source_name)
+
+
+def apply_discovery(
+    session: Session,
+    sub: Subscription,
+    discovered: DiscoveryResult,
+    *,
+    now: datetime,
+) -> SyncOutcome:
+    """Diff ``discovered`` items against ``sub.items`` and enqueue unarchived models."""
+    current_time = _aware_utc(now)
+    first_sync = sub.last_success_at is None
+    by_id = {item.source_model_id: item for item in sub.items}
+    seen: set[str] = set()
+    new = 0
+
+    for idx, entry in enumerate(discovered.items):
+        item = by_id.get(entry.source_model_id)
+        if item is None:
+            item = SubscriptionItem(
+                source_model_id=entry.source_model_id,
+                url=entry.url,
+                first_seen_at=current_time,
+                last_seen_at=current_time,
+                baseline=first_sync and not sub.initialize_from_source,
+            )
+            sub.items.append(item)
+            by_id[entry.source_model_id] = item
+            new += 1
+        item.url = entry.url
+        item.position = int(getattr(entry, "position", idx))
+        item.favorited_at = getattr(entry, "favorited_at", None)
+        item.last_seen_at = current_time
+        item.removed_at = None
+        seen.add(entry.source_model_id)
+
+    removed = 0
+    if discovered.complete:
+        for sid, item in by_id.items():
+            if sid not in seen and item.removed_at is None:
+                item.removed_at = current_time
+                removed += 1
+
+    archived: set[str] = set()
+    if seen:
+        archived = set(
+            session.scalars(
+                select(ModelSource.source_model_id).where(
+                    ModelSource.site == sub.site,
+                    ModelSource.source_model_id.in_(seen),
+                )
+            ).all()
+        )
+
+    enqueued = 0
+    for item in sub.items:
+        if (
+            item.source_model_id not in seen
+            or item.baseline
+            or item.source_model_id in archived
+        ):
+            continue
+        if (
+            item.last_enqueued_at is not None
+            and (current_time - _aware_utc(item.last_enqueued_at)) < _REENQUEUE_COOLDOWN
+        ):
+            continue
+        enqueue(
+            session,
+            "archive_model",
+            target={
+                "url": item.url,
+                "site": sub.site,
+                "source_model_id": item.source_model_id,
+            },
+            site=sub.site,
+            priority=0,
+            parent_id=None,
+            dedupe_key=f"archive_model:{sub.site}:{item.source_model_id}",
+        )
+        item.last_enqueued_at = current_time
+        enqueued += 1
+
+    sub.last_run_at = current_time
+    sub.last_success_at = current_time
+    sub.last_discovered_count = len(discovered.items)
+    sub.last_new_count = new
+    sub.last_removed_count = removed
+    sub.expected_total = discovered.expected_total
+    _update_subscription_owner(sub, discovered)
+    sub.last_error_code = None
+    sub.last_error_message = None
+    sub.updated_at = current_time
+    session.flush()
+
+    return SyncOutcome(
+        discovered=len(discovered.items),
+        new=new,
+        removed=removed,
+        enqueued=enqueued,
+        complete=discovered.complete,
+    )
+
+
+def record_sync_error(
+    session: Session,
+    sub_id: int,
+    error: BrowserError,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Persist redacted sync error details onto the subscription."""
+    sub = session.get(Subscription, sub_id)
+    if sub is None:
+        return
+    current_time = _aware_utc(now if now is not None else utcnow())
+    sub.last_run_at = current_time
+    sub.last_error_code = error.code
+    sub.last_error_message = str(redact(error.message))
+    sub.updated_at = current_time
     session.flush()
