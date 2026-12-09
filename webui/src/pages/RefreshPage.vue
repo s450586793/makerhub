@@ -193,10 +193,13 @@ function formatTime(iso) {
   return formatted ? formatted.replaceAll("/", "-") : "";
 }
 
+const SITE_LABELS = {
+  cn: "国内站",
+  global: "国际站",
+};
+
 function siteLabel(site) {
-  if (site === "cn") return "国内站";
-  if (site === "global") return "国际站";
-  return site || "—";
+  return SITE_LABELS[site] || site || "—";
 }
 
 function formatResult(result) {
