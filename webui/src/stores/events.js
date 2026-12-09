@@ -27,7 +27,7 @@ function dispatch(topic, event) {
 }
 
 function ensureSource() {
-  if (source) {
+  if (source || typeof EventSource === "undefined") {
     return;
   }
   const es = new EventSource("/api/events", { withCredentials: true });

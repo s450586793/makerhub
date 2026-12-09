@@ -38,10 +38,22 @@ export const routes = [
         meta: { title: "模型详情 | makerhub" },
       },
       {
+        path: "subscriptions",
+        name: "subscriptions",
+        component: () => import("./pages/SourceLibraryPage.vue"),
+        meta: { title: "订阅 | makerhub" },
+      },
+      {
         path: "subscriptions/manage",
         name: "subscriptions-manage",
         component: () => import("./pages/SubscriptionsManagePage.vue"),
         meta: { title: "订阅管理 | makerhub" },
+      },
+      {
+        path: "subscriptions/sources/:id",
+        name: "source-models",
+        component: () => import("./pages/SourceModelsPage.vue"),
+        meta: { title: "来源模型 | makerhub" },
       },
       {
         path: "tasks",

@@ -44,7 +44,7 @@ export function listSourceCards(sort) {
   return apiRequest(qs ? `/api/source-library?${qs}` : "/api/source-library");
 }
 
-export function listSourceModels(id, { page, pageSize, state } = {}) {
+export function listSourceModels(id, { page, pageSize, state, signal } = {}, options = {}) {
   const params = new URLSearchParams();
   if (page !== undefined && page !== null) {
     params.set("page", String(page));
@@ -58,5 +58,6 @@ export function listSourceModels(id, { page, pageSize, state } = {}) {
   const qs = params.toString();
   return apiRequest(
     qs ? `/api/source-library/sources/${id}?${qs}` : `/api/source-library/sources/${id}`,
+    { signal: options?.signal ?? signal },
   );
 }
