@@ -446,3 +446,76 @@ def list_models(session: Session, query: ModelQuery) -> ModelPage:
         has_more=has_more,
         source_counts=source_counts,
     )
+
+
+def _normalize_facet_query(q: str | None) -> str:
+    return (q or "")[:200].strip().lower()
+
+
+def _clamp_facet_limit(limit: int, *, default: int) -> int:
+    try:
+        value = int(limit)
+    except (TypeError, ValueError):
+        value = default
+    return max(1, min(value, 100))
+
+
+def list_tags(session: Session, q: str = "", limit: int = 50) -> dict[str, Any]:
+    """List distinct lowercase tags ranked by frequency then alphabetically."""
+    safe_limit = _clamp_facet_limit(limit, default=50)
+    tag_expr = func.lower(func.btrim(literal_column("t")))
+    filters: list[Any] = [
+        Model.deleted_at.is_(None),
+        tag_expr != "",
+    ]
+    clean_q = _normalize_facet_query(q)
+    if clean_q:
+        escaped = _escape_like(clean_q)
+        filters.append(tag_expr.like(f"%{escaped}%", escape="\\"))
+
+    stmt = (
+        select(tag_expr.label("tag"))
+        .select_from(Model)
+        .join(func.unnest(Model.tags).alias("t"), true())
+        .where(*filters)
+        .group_by(tag_expr)
+        .order_by(func.count().desc(), tag_expr.asc())
+        .limit(safe_limit + 1)
+    )
+    rows = [str(row[0]) for row in session.execute(stmt).all()]
+    return {
+        "items": rows[:safe_limit],
+        "has_more": len(rows) > safe_limit,
+    }
+
+
+def list_authors(session: Session, q: str = "", limit: int = 20) -> dict[str, Any]:
+    """List non-empty authors with model counts ranked by count then name."""
+    safe_limit = _clamp_facet_limit(limit, default=20)
+    name_expr = func.btrim(Model.author_name)
+    filters: list[Any] = [
+        Model.deleted_at.is_(None),
+        name_expr != "",
+    ]
+    clean_q = _normalize_facet_query(q)
+    if clean_q:
+        escaped = _escape_like(clean_q)
+        filters.append(func.lower(name_expr).like(f"%{escaped}%", escape="\\"))
+
+    count_expr = func.count(Model.id)
+    stmt = (
+        select(name_expr.label("name"), count_expr.label("count"))
+        .where(*filters)
+        .group_by(name_expr)
+        .order_by(count_expr.desc(), func.lower(name_expr).asc(), name_expr.asc())
+        .limit(safe_limit + 1)
+    )
+    rows = session.execute(stmt).all()
+    items = [
+        {"name": str(name), "count": int(cnt)}
+        for name, cnt in rows[:safe_limit]
+    ]
+    return {
+        "items": items,
+        "has_more": len(rows) > safe_limit,
+    }

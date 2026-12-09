@@ -13,11 +13,38 @@ from makerhub.library.catalog import (
     DeletedMode,
     SortKey,
     SourceFilter,
+    list_authors,
     list_models,
+    list_tags,
     query_from_params,
 )
 
 router = APIRouter(prefix="/api", tags=["library"])
+
+
+# Facet routes must be declared before /models/{key:path}.
+@router.get("/models/tags")
+def get_model_tags(
+    q: str = Query("", max_length=200),
+    limit: int = Query(50, ge=1, le=100),
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """List distinct lowercase tags ranked by usage count."""
+    del _identity
+    return list_tags(session, q=q, limit=limit)
+
+
+@router.get("/models/authors")
+def get_model_authors(
+    q: str = Query("", max_length=200),
+    limit: int = Query(20, ge=1, le=100),
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """List authors and their non-deleted model counts."""
+    del _identity
+    return list_authors(session, q=q, limit=limit)
 
 
 @router.get("/models")
