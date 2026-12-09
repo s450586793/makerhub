@@ -27,6 +27,14 @@ _ACTIVE_DEDUPE_WHERE = text(
     "dedupe_key IS NOT NULL AND state IN ('queued', 'running', 'blocked')"
 )
 
+STALE_AFTER_S = 300.0
+_GATE_KINDS = frozenset({"browse", "three_mf"})
+_WORKER_LOST_DETAIL: dict[str, Any] = {
+    "code": "worker_lost",
+    "message": "执行进程中断，超过最大尝试次数",
+    "detail": {},
+}
+
 
 class JobNotFound(MakerHubError):
     """Raised when a requested job id does not exist."""
@@ -416,3 +424,119 @@ def heartbeat(session: Session, worker_id: str, job_ids: Sequence[int]) -> int:
         .values(heartbeat_at=func.now())
     )
     return int(result.rowcount or 0)
+
+
+def _publish_updated_jobs(session: Session, job_ids: Sequence[int]) -> None:
+    if not job_ids:
+        return
+    jobs = session.scalars(
+        select(Job)
+        .where(Job.id.in_(job_ids))
+        .order_by(Job.id.asc())
+        .execution_options(populate_existing=True)
+    ).all()
+    for job in jobs:
+        publish(session, TOPIC_JOB_UPDATED, job_to_dict(job), job_id=job.id)
+
+
+def parse_gate_key(key: str) -> tuple[str, str] | None:
+    """Parse a ``"<site>:<kind>"`` gate key, returning ``None`` for non-gate keys."""
+    parts = key.split(":")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None
+    return parts[0], parts[1]
+
+
+def reclaim_stale(session: Session, *, stale_after_s: float | None = None) -> int:
+    """Reclaim running jobs whose heartbeat is older than ``stale_after_s``."""
+    timeout = STALE_AFTER_S if stale_after_s is None else stale_after_s
+    cutoff = func.now() - timedelta(seconds=timeout)
+    stale_where = (
+        Job.state == JobState.running.value,
+        Job.heartbeat_at < cutoff,
+    )
+
+    requeued_ids = list(
+        session.scalars(
+            update(Job)
+            .where(*stale_where, Job.attempts < Job.max_attempts)
+            .values(
+                state=JobState.queued.value,
+                next_run_at=func.now(),
+                locked_by=None,
+                updated_at=func.now(),
+            )
+            .returning(Job.id)
+        ).all()
+    )
+
+    failed_ids = list(
+        session.scalars(
+            update(Job)
+            .where(*stale_where, Job.attempts >= Job.max_attempts)
+            .values(
+                state=JobState.failed.value,
+                last_error_code="worker_lost",
+                last_error_detail=_WORKER_LOST_DETAIL,
+                finished_at=func.now(),
+                locked_by=None,
+                updated_at=func.now(),
+            )
+            .returning(Job.id)
+        ).all()
+    )
+
+    all_ids = requeued_ids + failed_ids
+    _publish_updated_jobs(session, all_ids)
+    return len(all_ids)
+
+
+def unblock(session: Session, gate_key: str) -> int:
+    """Move all ``blocked`` jobs matching ``gate_key`` back to ``queued``."""
+    unblocked_ids = list(
+        session.scalars(
+            update(Job)
+            .where(
+                Job.state == JobState.blocked.value,
+                Job.blocked_by == gate_key,
+            )
+            .values(
+                state=JobState.queued.value,
+                blocked_by=None,
+                next_run_at=func.now(),
+                updated_at=func.now(),
+            )
+            .returning(Job.id)
+        ).all()
+    )
+    _publish_updated_jobs(session, unblocked_ids)
+    return len(unblocked_ids)
+
+
+def sweep_blocked(session: Session) -> int:
+    """Unblock jobs whose gate is already open (recovers from block/mark_ok races)."""
+    from makerhub.accounts.gates import is_open
+
+    valid_sites = {profile.key for profile in all_sites()}
+    keys = session.scalars(
+        select(Job.blocked_by)
+        .where(
+            Job.state == JobState.blocked.value,
+            Job.blocked_by.is_not(None),
+        )
+        .distinct()
+    ).all()
+
+    total = 0
+    for key in keys:
+        if key is None:
+            continue
+        parsed = parse_gate_key(key)
+        if parsed is None:
+            continue
+        site, kind = parsed
+        if site not in valid_sites or kind not in _GATE_KINDS:
+            continue
+        if is_open(session, site, kind):  # type: ignore[arg-type]
+            total += unblock(session, key)
+    return total

@@ -177,6 +177,8 @@ def mark_rechecking(session: Session, site: SiteKey, kind: GateKind) -> AccountG
 
 def mark_ok(session: Session, site: SiteKey, kind: GateKind) -> AccountGate:
     """Transition any gate to ``ok`` and clear failure metadata."""
+    from makerhub.jobs.queue import unblock
+
     gate = get_gate(session, site, kind)
     previous_state = GateState(gate.state)
     gate.state = GateState.ok.value
@@ -186,6 +188,7 @@ def mark_ok(session: Session, site: SiteKey, kind: GateKind) -> AccountGate:
     gate.recheck_from = None
     gate.updated_at = utcnow()
     session.flush()
+    unblock(session, gate_key(site, kind))
     _notify_if_changed(session, gate, previous_state)
     return gate
 
