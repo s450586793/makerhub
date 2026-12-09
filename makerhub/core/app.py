@@ -32,6 +32,7 @@ ROUTER_MODULES: tuple[str, ...] = (
     "makerhub.accounts.api",
     "makerhub.jobs.api",
     "makerhub.archive.api",
+    "makerhub.verification.api",
 )
 
 PUBLIC_API_PATHS: frozenset[str] = frozenset(
