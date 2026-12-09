@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from makerhub.core import auth
@@ -23,9 +24,28 @@ from makerhub.library.detail import (
     get_model_detail,
     list_comments,
 )
+from makerhub.library.flags import (
+    batch_soft_delete,
+    flags_snapshot,
+    set_flag,
+    validate_flag,
+)
 from makerhub.library.keys import resolve_model_key
 
 router = APIRouter(prefix="/api", tags=["library"])
+
+
+class ModelFlagUpdateRequest(BaseModel):
+    """Payload for toggling a single model's favorite, printed, or deleted flag."""
+
+    model_dir: str
+    value: bool
+
+
+class ModelBatchDeleteRequest(BaseModel):
+    """Payload for soft-deleting one or more models by key."""
+
+    model_dirs: list[str]
 
 
 # Facet routes must be declared before /models/{key:path}.
@@ -51,6 +71,48 @@ def get_model_authors(
     """List authors and their non-deleted model counts."""
     del _identity
     return list_authors(session, q=q, limit=limit)
+
+
+# Static and flag routes must be declared before /models/{key:path}.
+@router.get("/models/flags")
+def get_model_flags(
+    _identity: auth.Identity = auth.require_permission("models_read"),
+    session: Session = Depends(get_session),
+) -> dict[str, list[str]]:
+    """Return current favorite, printed, and soft-deleted model ID lists."""
+    del _identity
+    return flags_snapshot(session)
+
+
+@router.post("/models/flags/{flag}")
+def update_model_flag(
+    flag: str,
+    payload: ModelFlagUpdateRequest,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Set favorite, printed, or deleted flag for a single model by key."""
+    del _identity
+    validated_flag = validate_flag(flag)
+    model = resolve_model_key(session, payload.model_dir)
+    set_flag(session, [model.id], validated_flag, payload.value)
+    return {
+        "success": True,
+        "model_dir": payload.model_dir,
+        validated_flag: payload.value,
+        "flags": flags_snapshot(session),
+    }
+
+
+@router.post("/models/delete")
+def delete_models(
+    payload: ModelBatchDeleteRequest,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Soft-delete multiple models by key, skipping unknown keys."""
+    del _identity
+    return batch_soft_delete(session, payload.model_dirs)
 
 
 @router.get("/models")
