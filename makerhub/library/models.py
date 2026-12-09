@@ -300,8 +300,6 @@ class ModelAttachment(Base):
         server_default=text("''"),
         default="",
     )
-
-    model: Mapped[Model] = relationship(back_populates="images")
     state: Mapped[str] = mapped_column(
         Text,
         nullable=False,
