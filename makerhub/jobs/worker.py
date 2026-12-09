@@ -53,6 +53,7 @@ HANDLER_MODULES: tuple[str, ...] = (
     "makerhub.archive.handlers",
     "makerhub.subscriptions.handlers",
     "makerhub.refresh.handlers",
+    "makerhub.local_import.handlers",
 )
 
 
