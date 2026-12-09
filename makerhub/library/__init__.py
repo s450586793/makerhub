@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from makerhub.library.repository import (
+    SourceModel,
+    add_file,
+    upsert_source_model,
+)
 from makerhub.library.storage import (
     LibraryPaths,
     atomic_write_stream,
@@ -11,7 +16,10 @@ from makerhub.library.storage import (
 
 __all__ = [
     "LibraryPaths",
+    "SourceModel",
+    "add_file",
     "atomic_write_stream",
     "safe_filename",
     "unique_child_path",
+    "upsert_source_model",
 ]
