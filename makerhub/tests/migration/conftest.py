@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from sqlalchemy import create_engine, text
 
+from makerhub.core.db import get_engine, normalize_database_url
+from makerhub.tests.migration.v0_db import V0_DDL, seed_default_state
 from makerhub.tests.migration.v0_fixture import V0Fixture, build_v0_tree
 
 
@@ -44,3 +50,90 @@ def legacy_snapshot() -> Callable[[Path], dict[str, tuple[int, int, str]]]:
         return result
 
     return _snapshot
+
+
+
+def _create_temp_v0_db(prefix: str) -> Iterator[str]:
+    """Create a temporary v0 database on the active pgserver instance and drop it on teardown."""
+    base_url = get_engine().url
+    db_name = f"{prefix}_{uuid.uuid4().hex[:8]}"
+    admin_url = base_url.set(database="postgres")
+    admin_engine = create_engine(admin_url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+    with admin_engine.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{db_name}"'))
+
+    db_url = base_url.set(database=db_name).render_as_string(hide_password=False)
+    v0_engine = create_engine(normalize_database_url(db_url), pool_pre_ping=True)
+    try:
+        with v0_engine.begin() as conn:
+            for stmt in V0_DDL.split(";"):
+                cleaned = stmt.strip()
+                if cleaned:
+                    conn.execute(text(cleaned))
+    finally:
+        v0_engine.dispose()
+
+    try:
+        yield db_url
+    finally:
+        try:
+            with admin_engine.connect() as conn:
+                conn.execute(
+                    text(
+                        "SELECT pg_terminate_backend(pid) "
+                        "FROM pg_stat_activity "
+                        "WHERE datname = :db_name AND pid <> pg_backend_pid()"
+                    ),
+                    {"db_name": db_name},
+                )
+                conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}"'))
+        finally:
+            admin_engine.dispose()
+
+
+@pytest.fixture
+def _seeded_legacy_db(migrated_db) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Create and seed a temporary v0 database once per test."""
+    for db_url in _create_temp_v0_db("v0"):
+        seed = seed_default_state(db_url)
+        yield db_url, seed
+
+
+@pytest.fixture
+def legacy_db_url(_seeded_legacy_db: tuple[str, dict[str, Any]]) -> str:
+    """Return the SQLAlchemy URL of a seeded temporary v0 database."""
+    return _seeded_legacy_db[0]
+
+
+@pytest.fixture
+def legacy_seed(_seeded_legacy_db: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+    """Return the plaintext seed dictionary for ``legacy_db_url``."""
+    return _seeded_legacy_db[1]
+
+
+@pytest.fixture
+def empty_legacy_db_url(migrated_db) -> Iterator[str]:
+    """Return the SQLAlchemy URL of an unseeded temporary v0 database."""
+    yield from _create_temp_v0_db("v0_empty")
+
+
+@pytest.fixture
+def set_heartbeat(legacy_db_url: str) -> Callable[[float], None]:
+    """Return a helper that updates ``worker_heartbeat.updated_at_epoch`` via a writable engine."""
+
+    def _set(epoch: float) -> None:
+        eng = create_engine(normalize_database_url(legacy_db_url), pool_pre_ping=True)
+        try:
+            with eng.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO makerhub_json_state (key, value) "
+                        "VALUES ('worker_heartbeat', CAST(:val AS JSONB)) "
+                        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+                    ),
+                    {"val": json.dumps({"updated_at_epoch": epoch})},
+                )
+        finally:
+            eng.dispose()
+
+    return _set
