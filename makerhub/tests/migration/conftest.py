@@ -15,7 +15,8 @@ from sqlalchemy import create_engine, text
 
 from makerhub.core.db import get_engine, normalize_database_url, session_scope
 from makerhub.library.storage import LibraryPaths
-from makerhub.migration.models import ItemKind, get_or_create_item
+from makerhub.migration.copy import copy_model_files
+from makerhub.migration.models import ItemKind, MigrationFile, get_or_create_item
 from makerhub.migration.scan import ScannedModel, scan_model_dir
 from makerhub.tests.migration.v0_db import V0_DDL, seed_default_state
 from makerhub.tests.migration.v0_fixture import V0Fixture, build_v0_tree
@@ -163,3 +164,32 @@ def migration_item_id(db_session, scanned_benchy: ScannedModel) -> int:
         )
         session.flush()
         return item.id
+
+
+@pytest.fixture
+def copied(
+    db_session,
+    v0_tree: V0Fixture,
+    test_settings,
+) -> Callable[[str], tuple[ScannedModel, list[MigrationFile]]]:
+    """Scan a v0 model dir, create its MigrationItem, and copy its files."""
+    lib_root = test_settings.library_dir
+    paths = LibraryPaths(lib_root)
+
+    def _copy(rel_dir: str) -> tuple[ScannedModel, list[MigrationFile]]:
+        scanned = scan_model_dir(v0_tree.root, rel_dir, library_paths=paths)
+        with session_scope() as session:
+            item = get_or_create_item(session, ItemKind.model, scanned.source_key)
+            item.target_rel_dir = scanned.target_rel_dir
+            session.flush()
+            item_id = item.id
+        records = copy_model_files(
+            session_scope,
+            item_id,
+            scanned,
+            v0_tree.root,
+            lib_root,
+        )
+        return scanned, records
+
+    return _copy
