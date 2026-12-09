@@ -3,5 +3,6 @@
 from __future__ import annotations
 
 from makerhub.jobs.models import Job, JobEvent, JobKind, JobState
+from makerhub.jobs.queue import cancel, enqueue
 
-__all__ = ["JobKind", "JobState", "Job", "JobEvent"]
+__all__ = ["JobKind", "JobState", "Job", "JobEvent", "enqueue", "cancel"]
