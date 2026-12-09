@@ -316,6 +316,15 @@ curl -fsS http://127.0.0.1:9042/api/public/health/ready
 
 网页更新会把 App 和 Worker 作为同一发布组处理，完成 HTTP readiness 与 Worker 心跳校验后再提交；失败时整组回滚。Docker socket 等同于宿主机高权限，不应在不可信环境中开放。
 
+## 从 v0.x 升级
+
+如果你正在运行 MakerHub `v0.23.5`（含 NAS 上已有大量模型归档），升级到 v1 请使用只读复制迁移工具，完整步骤见 [docs/MIGRATION.md](docs/MIGRATION.md)：
+
+1. **升级前准备**：保持同一 PostgreSQL 实例并确保 `makerhub_v1` 库已就绪，为新数据根目录 `MAKERHUB_LIBRARY_PATH` 预留「源大小 + 10%」磁盘空间。
+2. **在线 `dry-run`**：在 v0 正常运行期间执行 `python scripts/migrate_from_v0.py dry-run`，检查生成的 `migration-report.json`。
+3. **停服与迁移**：停止 v0 的 App 与 Worker 后执行 `python scripts/migrate_from_v0.py migrate`（支持断点续传与 `--skip-item`）。
+4. **启动验收与清理**：启动 `compose.v1.yaml` 并完成功能验收；确认无误后再以读写挂载执行 `cleanup --confirm` 清理旧目录与旧库（清理前随时可回退至 `v0.23.5`）。
+
 ## 从旧版迁移
 
 旧单容器或旧 App / Web 双容器需要先停止，释放 `9042` 端口：
