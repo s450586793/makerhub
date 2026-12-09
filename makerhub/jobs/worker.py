@@ -49,7 +49,7 @@ HEARTBEAT_INTERVAL_S = 30.0
 MAINTENANCE_INTERVAL_S = 30.0
 
 # Populated as concrete job handler modules are implemented.
-HANDLER_MODULES: tuple[str, ...] = ()
+HANDLER_MODULES: tuple[str, ...] = ("makerhub.archive.handlers",)
 
 
 class JobCancelled(Exception):

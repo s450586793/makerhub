@@ -107,9 +107,12 @@ def asset_transport(
 
     def _handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        if url not in responses:
+        if url in responses:
+            entry = responses[url]
+        elif "*" in responses:
+            entry = responses["*"]
+        else:
             raise AssertionError(f"Unexpected asset request URL: {url!r}")
-        entry = responses[url]
         if isinstance(entry, BaseException):
             raise entry
         return entry
