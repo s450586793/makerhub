@@ -30,6 +30,7 @@ from makerhub.jobs.queue import (
     block_job,
     claim,
     complete_job,
+    defer_job,
     error_payload,
     fail_job,
     heartbeat,
@@ -37,7 +38,7 @@ from makerhub.jobs.queue import (
     reschedule_job,
     sweep_blocked,
 )
-from makerhub.jobs.retry import decide
+from makerhub.jobs.retry import Deferred, decide
 
 if TYPE_CHECKING:
     from makerhub.browser.gateway import BrowserGateway
@@ -185,6 +186,20 @@ def execute_claimed(ctx: JobContext, job_id: int, worker_id: str) -> None:
     try:
         result = spec.fn(ctx, job)
     except JobCancelled:
+        return
+    except Deferred as exc:
+        with ctx.session_factory() as session:
+            defer_job(session, job_id, worker_id, exc, exc.until)
+        code, _ = error_payload(exc)
+        log_event(
+            "jobs",
+            "info",
+            f"任务已延后: {code}",
+            job_id=job_id,
+            kind=job.kind,
+            code=code,
+            until=exc.until.isoformat(),
+        )
         return
     except Exception as exc:
         decision = decide(exc, job.attempts, job.max_attempts)

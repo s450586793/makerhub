@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from datetime import datetime
+from typing import Any, Literal
 
 from makerhub.accounts.gates import GateKind
 from makerhub.browser.errors import (
@@ -22,6 +23,24 @@ from makerhub.core.errors import MakerHubError
 
 BACKOFF_BASE_S = 30.0
 BACKOFF_MAX_S = 1800.0
+
+
+class Deferred(MakerHubError):
+    """Raised when a job cannot run now and should be deferred until ``until``."""
+
+    code = "deferred"
+    message = "任务已延后。"
+
+    def __init__(
+        self,
+        until: datetime,
+        *,
+        code: str | None = None,
+        message: str | None = None,
+        detail: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message, detail=detail, code=code)
+        self.until = until
 
 
 @dataclass(frozen=True)

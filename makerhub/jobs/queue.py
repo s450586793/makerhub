@@ -388,6 +388,28 @@ def reschedule_job(
     )
 
 
+def defer_job(
+    session: Session,
+    job_id: int,
+    worker_id: str,
+    error: Exception,
+    until: datetime,
+) -> bool:
+    """Return a running job to ``queued`` at ``until`` and refund its attempt counter."""
+    code, detail = error_payload(error)
+    return _transition_running_job(
+        session,
+        job_id,
+        worker_id,
+        state=JobState.queued.value,
+        next_run_at=until,
+        attempts=Job.attempts - 1,
+        last_error_code=code,
+        last_error_detail=detail,
+        locked_by=None,
+    )
+
+
 def block_job(
     session: Session,
     job_id: int,

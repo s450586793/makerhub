@@ -214,6 +214,7 @@ def run_worker(concurrency: int, *, stop: threading.Event) -> None: ...
 # 重试决策（retry.py）
 def decide(error: Exception, attempts: int, max_attempts: int) -> Decision: ...
 # Decision(action: Literal["retry","fail","block"], delay_s: float, gate: GateKind | None)
+class Deferred(MakerHubError): ...   # (until: datetime, *, code, message, detail) -> state=queued, next_run_at=until, attempts 不变, 不调用 decide/trip_gate
 # events.py
 def publish(session, topic: str, payload: dict, *, job_id: int | None = None) -> int: ...   # 写 job_events + pg_notify('makerhub_events')，返回事件 id
 # SSE: GET /api/events  (text/event-stream, event=topic, data=json)
