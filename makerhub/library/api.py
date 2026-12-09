@@ -6,7 +6,7 @@ import time
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -14,6 +14,11 @@ from sqlalchemy.orm import Session
 from makerhub.core import auth
 from makerhub.core.config import get_settings
 from makerhub.core.db import get_session
+from makerhub.library.attachments import (
+    create_manual_attachment,
+    delete_manual_attachment,
+    serialize_attachment,
+)
 from makerhub.library.catalog import (
     DeletedMode,
     SortKey,
@@ -236,6 +241,43 @@ def download_model_attachment(
     model = resolve_model_key(session, key)
     record, path = get_model_attachment(session, model, attachment_id)
     return FileResponse(path, filename=record.name, content_disposition_type="attachment")
+
+
+@_api_router.post("/models/{key:path}/attachments")
+def upload_model_attachment(
+    key: str,
+    file: UploadFile = File(...),
+    name: str = Form(""),
+    category: str = Form("other"),
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload a manual attachment for a model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    record = create_manual_attachment(
+        session,
+        model,
+        filename=file.filename or "attachment",
+        stream=file.file,
+        name=name,
+        category=category,
+    )
+    return serialize_attachment(model, record)
+
+
+@_api_router.delete("/models/{key:path}/attachments/{attachment_id}")
+def remove_model_attachment(
+    key: str,
+    attachment_id: int,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Delete a manually uploaded attachment for a model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    delete_manual_attachment(session, model, attachment_id)
+    return {"success": True}
 
 
 @_api_router.get("/models/{key:path}/download-all")

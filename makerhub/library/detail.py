@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from makerhub.library.attachments import ATTACHMENT_CATEGORIES
+from makerhub.library.attachments import serialize_attachment
 from makerhub.library.catalog import (
     _COVER_IMAGE_KINDS,
     _MISSING_3MF_STATES,
@@ -560,18 +560,7 @@ def get_model_detail(session: Session, model: Model) -> dict[str, Any]:
             }
             for f in files
         ],
-        "attachments": [
-            {
-                "id": int(att.id),
-                "name": att.name,
-                "category": att.category,
-                "category_label": ATTACHMENT_CATEGORIES.get(att.category, "附件文件"),
-                "size": int(att.size),
-                "origin": att.origin,
-                "download_url": f"/api/models/{model.id}/attachments/{att.id}",
-            }
-            for att in attachments
-        ],
+        "attachments": [serialize_attachment(model, att) for att in attachments],
         "comments_total": comments_total,
         "show_comments": bool(sources),
     }
