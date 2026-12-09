@@ -20,6 +20,7 @@ from makerhub.library.keys import resolve_model_key
 from makerhub.library.models import Model
 from makerhub.library.storage import LibraryPaths
 from makerhub.local_import.edit import (
+    _ensure_local_model,
     add_local_file,
     add_local_image,
     delete_local_file,
@@ -29,6 +30,7 @@ from makerhub.local_import.edit import (
     update_local_metadata,
 )
 from makerhub.local_import.inbox import scan_inbox, stage_uploads
+from makerhub.local_import.preview import mark_preview_failed, save_client_preview_image
 
 router = APIRouter(prefix="/api", tags=["local_import"])
 
@@ -154,6 +156,21 @@ class LocalMergeRequest(BaseModel):
 
     target_key: str = Field(min_length=1)
     source_keys: list[str] = Field(min_length=1)
+
+
+class LocalPreviewImageRequest(BaseModel):
+    """Request body for saving a client-rendered Three.js preview image."""
+
+    data_url: str | None = None
+    image_data: str | None = None
+    mime_type: str = "image/png"
+
+
+class LocalPreviewFailureRequest(BaseModel):
+    """Request body for recording client-side preview rendering failure."""
+
+    reason: str | None = None
+    message: str | None = None
 
 
 def _serialize_local_model(model: Model) -> dict[str, Any]:
@@ -301,3 +318,53 @@ def merge_local_library_models(
     paths = LibraryPaths(get_settings().library_dir)
     merged = merge_local_models(session, paths, body.target_key, body.source_keys)
     return _serialize_local_model(merged)
+
+
+@router.post("/models/{key}/local/preview-image")
+def save_local_model_preview_image(
+    key: str,
+    body: LocalPreviewImageRequest,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Persist a client-rendered Three.js cover preview image for a local model."""
+    del _identity
+    model = _ensure_local_model(resolve_model_key(session, key))
+    data_url = (body.data_url or "").strip()
+    if not data_url and body.image_data:
+        raw_data = body.image_data.strip()
+        if raw_data.startswith("data:"):
+            data_url = raw_data
+        else:
+            mime = (body.mime_type or "image/png").strip()
+            data_url = f"data:{mime};base64,{raw_data}"
+    if not data_url:
+        raise ValidationFailed(detail={"field": "data_url"})
+
+    paths = LibraryPaths(get_settings().library_dir)
+    rel_path = save_client_preview_image(session, paths, model, data_url)
+    return {
+        "success": True,
+        "cover_rel": rel_path,
+        "preview_status": model.preview_status,
+        "model": _serialize_local_model(model),
+    }
+
+
+@router.post("/models/{key}/local/preview-image/failure")
+def mark_local_model_preview_failure(
+    key: str,
+    body: LocalPreviewFailureRequest,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Record a client-side Three.js preview failure for a local model."""
+    del _identity
+    model = _ensure_local_model(resolve_model_key(session, key))
+    reason = (body.reason or body.message or "预览生成失败。").strip()
+    mark_preview_failed(session, model, reason)
+    return {
+        "success": True,
+        "preview_status": model.preview_status,
+        "preview_error": model.preview_error,
+    }

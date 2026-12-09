@@ -8,10 +8,14 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+
 from makerhub.core.settings_store import get_setting
 from makerhub.jobs.models import Job
 from makerhub.jobs.worker import JobContext, handler
+from makerhub.library.models import Model, ModelImage
 from makerhub.library.storage import LibraryPaths
+from makerhub.local_import import preview as preview_service
 from makerhub.local_import.errors import LocalImportError
 from makerhub.local_import.inbox import StagedFile, expand_archives
 from makerhub.local_import.organizer import organize_staged_files
@@ -146,3 +150,52 @@ def handle_organize_local(ctx: JobContext, job: Job) -> dict[str, Any]:
     finally:
         if staging_dir is not None:
             shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+@handler("render_preview")
+def handle_render_preview(ctx: JobContext, job: Job) -> dict[str, Any]:
+    """Render a Three.js cover preview for a local model unless skipped or already failed."""
+    target = job.target or {}
+    raw_model_id = target.get("model_id")
+    if raw_model_id is None:
+        raise LocalImportError("缺少 render_preview 任务目标 model_id。", detail={"target": target})
+
+    model_id = int(raw_model_id)
+    paths = LibraryPaths(ctx.settings.library_dir)
+    ctx.progress(job.id, 10, "正在检查模型预览状态...")
+
+    with ctx.session_factory() as session:
+        model = session.get(Model, model_id)
+        if model is None or model.deleted_at is not None:
+            return {"skipped": True, "reason": "model_not_found", "model_id": model_id}
+        if model.preview_status == "failed":
+            return {"skipped": True, "reason": "already_failed", "model_id": model_id}
+
+        has_image = session.scalar(
+            select(ModelImage.id).where(ModelImage.model_id == model.id).limit(1)
+        )
+        if has_image is not None:
+            return {"skipped": True, "reason": "has_image", "model_id": model_id}
+
+        ctx.progress(job.id, 40, "正在使用 Three.js 生成封面预览图...")
+        try:
+            rel_path = preview_service.generate_model_preview(
+                session,
+                paths,
+                model,
+                renderer=preview_service.render_preview_png_via_node,
+            )
+        except Exception as exc:
+            # 预览失败标记已在 generate_model_preview 中写入，此处正常退出以持久化 failed 状态且不重试。
+            return {
+                "model_id": model.id,
+                "preview_status": "failed",
+                "error": model.preview_error or str(exc)[:400],
+            }
+
+    ctx.progress(job.id, 100, "封面预览图生成完成")
+    return {
+        "model_id": model_id,
+        "cover_rel": rel_path,
+        "preview_status": "ready",
+    }
