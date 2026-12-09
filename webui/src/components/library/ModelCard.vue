@@ -4,6 +4,7 @@
       <label v-if="selectable" class="model-card__select">
         <input
           type="checkbox"
+          data-test="select"
           :checked="selected"
           :disabled="busy"
           aria-label="选择模型"

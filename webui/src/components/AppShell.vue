@@ -56,6 +56,7 @@ const router = useRouter();
 
 const iconMap = {
   House,
+  Boxes,
   ListTodo,
   Settings,
   ScrollText,
