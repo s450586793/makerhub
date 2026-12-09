@@ -141,3 +141,17 @@ it("refreshes source and shows toast", async () => {
   expect(refreshApi.refreshModel).toHaveBeenCalledWith(5);
   expect(w.find('[data-test="refresh-toast"]').text()).toContain("已加入刷新队列");
 });
+
+it("shows edit button only for local models and opens modal", async () => {
+  lib.getModel.mockResolvedValueOnce(makeDetail({ origin: "makerworld" }));
+  const w1 = await mountAt("/models/5");
+  expect(w1.find('[data-test="edit-local-model"]').exists()).toBe(false);
+
+  lib.getModel.mockResolvedValueOnce(makeDetail({ origin: "local" }));
+  const w2 = await mountAt("/models/5");
+  const btn = w2.find('[data-test="edit-local-model"]');
+  expect(btn.exists()).toBe(true);
+  await btn.trigger("click");
+  await flushPromises();
+  expect(w2.find('[data-test="edit-title-input"]').exists()).toBe(true);
+});

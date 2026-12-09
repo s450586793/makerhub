@@ -124,6 +124,17 @@
               <span>{{ refreshBusy ? "刷新中..." : "刷新源端" }}</span>
             </button>
 
+            <button
+              v-if="isLocalModel"
+              type="button"
+              class="btn"
+              data-test="edit-local-model"
+              @click="editModalOpen = true"
+            >
+              <Pencil :size="15" aria-hidden="true" />
+              <span>编辑模型</span>
+            </button>
+
             <a
               :href="downloadAllUrl(detail.id)"
               download
@@ -164,6 +175,13 @@
         :model-key="detail.id"
         :total="detail.comments_total || 0"
       />
+
+      <LocalModelEditModal
+        :open="editModalOpen"
+        :model="detail"
+        @close="editModalOpen = false"
+        @saved="onLocalModelSaved"
+      />
     </template>
   </div>
 </template>
@@ -176,6 +194,7 @@ import {
   Download,
   ExternalLink,
   Heart,
+  Pencil,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -184,6 +203,7 @@ import ModelGallery from "../components/library/ModelGallery.vue";
 import ModelFileList from "../components/library/ModelFileList.vue";
 import ModelAttachments from "../components/library/ModelAttachments.vue";
 import ModelComments from "../components/library/ModelComments.vue";
+import LocalModelEditModal from "../components/local/LocalModelEditModal.vue";
 import {
   createBambuLink,
   downloadAllUrl,
@@ -203,6 +223,11 @@ const toastMessage = ref("");
 const flagBusy = ref(false);
 const refreshBusy = ref(false);
 const busyFileId = ref(null);
+const editModalOpen = ref(false);
+
+const isLocalModel = computed(
+  () => detail.value?.origin === "local" || detail.value?.source === "local",
+);
 
 const routeKey = computed(() => {
   const raw = route.params.key;
@@ -302,6 +327,10 @@ function onAttachmentsChanged(nextAttachments) {
   if (detail.value) {
     detail.value.attachments = nextAttachments;
   }
+}
+
+async function onLocalModelSaved() {
+  await loadDetail();
 }
 
 onMounted(loadDetail);

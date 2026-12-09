@@ -68,6 +68,12 @@ export const routes = [
         meta: { title: "归档任务 | makerhub" },
       },
       {
+        path: "organizer",
+        name: "organizer",
+        component: () => import("./pages/OrganizerPage.vue"),
+        meta: { title: "本地整理 | makerhub" },
+      },
+      {
         path: "settings",
         name: "settings",
         component: () => import("./pages/SettingsPage.vue"),
