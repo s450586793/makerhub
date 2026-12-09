@@ -19,6 +19,7 @@ from makerhub.sharing.service import (
     create_share,
     decode_share_code,
     encode_share_code,
+    resolve_share_file,
     validate_share_by_token,
 )
 
@@ -279,3 +280,141 @@ def test_token_validation_and_expired_share(db_session, make_model, test_setting
     share.expires_at = utcnow() - timedelta(minutes=1)
     db_session.flush()
     assert cleanup_expired_shares(db_session) == 1
+
+
+def test_create_share_inherits_saved_config_and_missing_disk_file_raises_not_found(
+    client,
+    auth_client,
+    db_session,
+    make_model,
+    test_settings,
+):
+    cfg_resp = auth_client.post(
+        "/api/config/sharing",
+        json={
+            "public_base_url": "https://nas.example.com",
+            "default_expires_days": 14,
+            "include_images": False,
+            "include_model_files": True,
+            "model_file_types": ["stl"],
+            "include_attachments": False,
+            "attachment_file_types": ["pdf"],
+            "include_comments": True,
+        },
+    )
+    assert cfg_resp.status_code == 200
+
+    m = make_model(site=None, title="DefaultsModel")
+    stl_path = test_settings.library_dir / m.dir_rel / "files" / "part.stl"
+    stl_path.parent.mkdir(parents=True, exist_ok=True)
+    stl_path.write_bytes(b"solid part")
+    db_session.add(
+        ModelFile(
+            model_id=m.id,
+            kind="stl",
+            instance_id=None,
+            title="part.stl",
+            rel_path="files/part.stl",
+            size=10,
+            sha256="h_stl",
+            state="present",
+            meta={},
+        )
+    )
+    three_mf_path = test_settings.library_dir / m.dir_rel / "files" / "extra.3mf"
+    three_mf_path.write_bytes(b"3mf")
+    db_session.add(
+        ModelFile(
+            model_id=m.id,
+            kind="three_mf",
+            instance_id=None,
+            title="extra.3mf",
+            rel_path="files/extra.3mf",
+            size=3,
+            sha256="h_3mf",
+            state="present",
+            meta={},
+        )
+    )
+    img_path = test_settings.library_dir / m.dir_rel / "images" / "cover.png"
+    img_path.parent.mkdir(parents=True, exist_ok=True)
+    img_path.write_bytes(b"png")
+    db_session.add(
+        ModelImage(
+            model_id=m.id,
+            kind="cover",
+            rel_path="images/cover.png",
+            source_url="",
+            size=3,
+            sha256="h_img",
+        )
+    )
+    att_path = test_settings.library_dir / m.dir_rel / "attachments" / "guide.pdf"
+    att_path.parent.mkdir(parents=True, exist_ok=True)
+    att_path.write_bytes(b"pdf")
+    db_session.add(
+        ModelAttachment(
+            model_id=m.id,
+            category="guide",
+            name="guide.pdf",
+            rel_path="attachments/guide.pdf",
+            source_url="",
+            size=3,
+            sha256="h_att",
+            state="present",
+            origin="source",
+        )
+    )
+    db_session.flush()
+
+    created = auth_client.post(
+        "/api/sharing/create",
+        json={"model_keys": [str(m.id)], "options": {}},
+    )
+    assert created.status_code == 200
+    share_id = created.json()["share_id"]
+
+    share = db_session.query(Share).filter_by(share_id=share_id).one()
+    assert share.options == {
+        "expires_days": 14,
+        "include_images": False,
+        "include_model_files": True,
+        "model_file_types": ["stl"],
+        "include_attachments": False,
+        "attachment_file_types": ["pdf"],
+        "include_comments": True,
+    }
+    assert (share.expires_at - share.created_at) == timedelta(days=14)
+    assert len(share.files_snapshot) == 1
+    assert share.files_snapshot[0]["name"] == "part.stl"
+
+    # Delete snapshotted file on disk and verify resolve_share_file + download return 404
+    stl_path.unlink()
+    paths = LibraryPaths(test_settings.library_dir)
+    file_id = share.files_snapshot[0]["id"]
+    with pytest.raises(ShareNotFoundError):
+        resolve_share_file(share, file_id, paths)
+
+    # Revoke and verify partial override keeps remaining saved defaults
+    assert auth_client.delete(f"/api/sharing/shares/{share_id}").status_code == 200
+    stl_path.write_bytes(b"solid part")
+    override_resp = auth_client.post(
+        "/api/sharing/create",
+        json={"model_keys": [str(m.id)], "options": {"include_images": True}},
+    )
+    assert override_resp.status_code == 200
+    override_share = db_session.query(Share).filter_by(share_id=override_resp.json()["share_id"]).one()
+    assert override_share.options["expires_days"] == 14
+    assert override_share.options["include_images"] is True
+    assert override_share.options["model_file_types"] == ["stl"]
+    assert override_share.options["include_attachments"] is False
+    assert override_share.options["include_comments"] is True
+
+    # Unauthenticated download of a deleted file returns 404
+    stl_path.unlink()
+    override_file_id = override_share.files_snapshot[0]["id"]
+    client.cookies.clear()
+    dl = client.get(
+        f"/api/public/shares/{override_share.share_id}/files/{override_file_id}?access={override_share.access_code}"
+    )
+    assert dl.status_code == 404

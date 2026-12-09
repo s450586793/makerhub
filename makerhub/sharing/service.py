@@ -581,6 +581,8 @@ def resolve_share_file(
         target = _resolve_under_root(model_root, validated_rel, outside_reason="outside_model_dir")
     except Exception as exc:
         raise ShareNotFoundError("分享文件不存在。") from exc
+    if not target.is_file():
+        raise ShareNotFoundError("分享文件不存在。")
     return file_item, target
 
 

@@ -175,13 +175,29 @@ def create_model_share(
         else cfg["public_base_url"]
     )
     keys = list(payload.model_keys) + [d for d in payload.model_dirs if d not in payload.model_keys]
+    merged_options: dict[str, Any] = {
+        "expires_days": cfg["default_expires_days"],
+        "include_images": cfg["include_images"],
+        "include_model_files": cfg["include_model_files"],
+        "model_file_types": list(cfg["model_file_types"]),
+        "include_attachments": cfg["include_attachments"],
+        "attachment_file_types": list(cfg["attachment_file_types"]),
+        "include_comments": cfg["include_comments"],
+    }
+    raw_options = payload.options if isinstance(payload.options, dict) else {}
+    for key, value in raw_options.items():
+        if value is not None:
+            merged_options[key] = value
+    if raw_options.get("expires_days") is None and raw_options.get("default_expires_days") is not None:
+        merged_options["expires_days"] = raw_options["default_expires_days"]
+
     paths = LibraryPaths(get_settings().library_dir)
     return create_share(
         session,
         paths,
         base_url=base_url,
         model_keys=keys,
-        options=payload.options,
+        options=merged_options,
     )
 
 
