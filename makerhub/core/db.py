@@ -53,6 +53,7 @@ MODEL_MODULES: tuple[str, ...] = (
     "makerhub.core.auth",
     "makerhub.accounts.models",
     "makerhub.jobs.models",
+    "makerhub.library.models",
 )
 
 _engines: dict[str, Engine] = {}
