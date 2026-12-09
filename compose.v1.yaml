@@ -1,0 +1,112 @@
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  makerhub-app:
+    image: ghcr.io/s450586793/makerhub:v1-beta
+    container_name: makerhub-app
+    command: ["app"]
+    init: true
+    ports:
+      - "9042:8000"
+    environment:
+      TZ: Asia/Shanghai
+      MAKERHUB_PROCESS_ROLE: app
+      MAKERHUB_WORKER_CONCURRENCY: "4"
+      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub_v1
+      MAKERHUB_CLOAKBROWSER_URL: http://cloakbrowser:8080
+      MAKERHUB_CLOAKBROWSER_AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
+      MAKERHUB_CLOAKBROWSER_PUBLIC_URL: ${MAKERHUB_CLOAKBROWSER_PUBLIC_URL:-}
+      MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
+      MAKERHUB_TRUSTED_PROXIES: ${MAKERHUB_TRUSTED_PROXIES:-}
+    volumes:
+      - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
+      - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
+    depends_on:
+      makerhub-postgres:
+        condition: service_healthy
+      cloakbrowser:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; response = urllib.request.urlopen('http://127.0.0.1:8000/api/public/health/ready', timeout=3); raise SystemExit(0 if response.status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    stop_grace_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
+
+  makerhub-worker:
+    image: ghcr.io/s450586793/makerhub:v1-beta
+    container_name: makerhub-worker
+    command: ["worker"]
+    init: true
+    environment:
+      TZ: Asia/Shanghai
+      MAKERHUB_PROCESS_ROLE: worker
+      MAKERHUB_WORKER_CONCURRENCY: "4"
+      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub_v1
+      MAKERHUB_CLOAKBROWSER_URL: http://cloakbrowser:8080
+      MAKERHUB_CLOAKBROWSER_AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
+      MAKERHUB_CLOAKBROWSER_PUBLIC_URL: ${MAKERHUB_CLOAKBROWSER_PUBLIC_URL:-}
+      MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
+      MAKERHUB_CLOAKBROWSER_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_IDLE_SECONDS:-1800}"
+      MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS:-120}"
+    volumes:
+      - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
+      - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
+      - ${MAKERHUB_V0_ARCHIVE_PATH:-./data/archive}:/app/data:ro
+    depends_on:
+      makerhub-postgres:
+        condition: service_healthy
+      cloakbrowser:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-m", "makerhub", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    stop_grace_period: 2m
+    logging: *default-logging
+    restart: unless-stopped
+
+  makerhub-postgres:
+    image: postgres:16-alpine
+    container_name: makerhub-postgres
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_DB: makerhub_v1
+      POSTGRES_USER: makerhub
+      POSTGRES_PASSWORD: ${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}
+    volumes:
+      - ${MAKERHUB_POSTGRES_DATA_PATH:-./data/postgres}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    stop_grace_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
+
+  cloakbrowser:
+    image: cloakhq/cloakbrowser-manager@sha256:44836e982192e8fedb28617f2d39192bdef91f8dd62cf36c522c96d7d8e15914
+    container_name: makerhub-cloakbrowser
+    init: true
+    ports:
+      - "${MAKERHUB_CLOAKBROWSER_BIND_ADDRESS:-127.0.0.1}:9050:8080"
+    environment:
+      TZ: Asia/Shanghai
+      AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
+    volumes:
+      - ${MAKERHUB_CLOAKBROWSER_DATA_PATH:-./data/cloakbrowser}:/data
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=2g,mode=1777
+    stop_grace_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
