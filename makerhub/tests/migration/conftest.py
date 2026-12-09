@@ -13,7 +13,10 @@ from typing import Any
 import pytest
 from sqlalchemy import create_engine, text
 
-from makerhub.core.db import get_engine, normalize_database_url
+from makerhub.core.db import get_engine, normalize_database_url, session_scope
+from makerhub.library.storage import LibraryPaths
+from makerhub.migration.models import ItemKind, get_or_create_item
+from makerhub.migration.scan import ScannedModel, scan_model_dir
 from makerhub.tests.migration.v0_db import V0_DDL, seed_default_state
 from makerhub.tests.migration.v0_fixture import V0Fixture, build_v0_tree
 
@@ -137,3 +140,26 @@ def set_heartbeat(legacy_db_url: str) -> Callable[[float], None]:
             eng.dispose()
 
     return _set
+
+
+@pytest.fixture
+def scanned_benchy(v0_tree: V0Fixture, library_root: Path) -> ScannedModel:
+    """Scan the synthetic ``MW_101_Benchy`` model directory."""
+    return scan_model_dir(
+        v0_tree.root,
+        "MW_101_Benchy",
+        library_paths=LibraryPaths(library_root),
+    )
+
+
+@pytest.fixture
+def migration_item_id(db_session, scanned_benchy: ScannedModel) -> int:
+    """Create and return the ``MigrationItem.id`` for ``scanned_benchy``."""
+    with session_scope() as session:
+        item = get_or_create_item(
+            session,
+            ItemKind.model,
+            scanned_benchy.source_key,
+        )
+        session.flush()
+        return item.id
