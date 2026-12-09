@@ -16,7 +16,18 @@ from makerhub.core.db import get_session
 from makerhub.core.errors import ValidationFailed
 from makerhub.core.settings_store import get_setting, set_setting
 from makerhub.jobs.queue import enqueue
+from makerhub.library.keys import resolve_model_key
+from makerhub.library.models import Model
 from makerhub.library.storage import LibraryPaths
+from makerhub.local_import.edit import (
+    add_local_file,
+    add_local_image,
+    delete_local_file,
+    delete_local_image,
+    merge_local_models,
+    set_local_cover,
+    update_local_metadata,
+)
 from makerhub.local_import.inbox import scan_inbox, stage_uploads
 
 router = APIRouter(prefix="/api", tags=["local_import"])
@@ -123,3 +134,170 @@ def update_organizer_config(
     payload = body.model_dump()
     set_setting(session, _ORGANIZER_SETTING_KEY, payload)
     return payload
+
+
+class LocalMetadataPatch(BaseModel):
+    """Request body for updating local model title or description."""
+
+    title: str | None = None
+    description: str | None = None
+
+
+class LocalCoverRequest(BaseModel):
+    """Request body for selecting a local model cover image."""
+
+    rel_path: str = Field(min_length=1)
+
+
+class LocalMergeRequest(BaseModel):
+    """Request body for merging local models into a target model."""
+
+    target_key: str = Field(min_length=1)
+    source_keys: list[str] = Field(min_length=1)
+
+
+def _serialize_local_model(model: Model) -> dict[str, Any]:
+    return {
+        "id": int(model.id),
+        "uuid": model.uuid,
+        "origin": model.origin,
+        "title": model.title,
+        "description_html": model.description_html,
+        "cover_rel": model.cover_rel,
+        "tags": list(model.tags or []),
+        "favorite": bool(model.favorite),
+        "printed": bool(model.printed),
+    }
+
+
+@router.patch("/models/{key}/local/metadata")
+def patch_local_model_metadata(
+    key: str,
+    body: LocalMetadataPatch,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Update title and/or description for a local model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    updated = update_local_metadata(
+        session,
+        model,
+        title=body.title,
+        description=body.description,
+    )
+    return _serialize_local_model(updated)
+
+
+@router.post("/models/{key}/local/files")
+def upload_local_model_file(
+    key: str,
+    file: UploadFile = File(...),
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload a 3D model file into a local model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    paths = LibraryPaths(get_settings().library_dir)
+    record = add_local_file(
+        session,
+        paths,
+        model,
+        file.filename or "model.stl",
+        file.file,
+    )
+    return {
+        "id": int(record.id),
+        "title": record.title,
+        "kind": record.kind,
+        "rel_path": record.rel_path,
+        "size": int(record.size),
+        "sha256": record.sha256,
+        "state": record.state,
+    }
+
+
+@router.delete("/models/{key}/local/files/{file_id}")
+def remove_local_model_file(
+    key: str,
+    file_id: int,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Delete a model file from a local model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    paths = LibraryPaths(get_settings().library_dir)
+    delete_local_file(session, paths, model, file_id)
+    return {"success": True}
+
+
+@router.post("/models/{key}/local/images")
+def upload_local_model_image(
+    key: str,
+    file: UploadFile = File(...),
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Upload an image into a local model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    paths = LibraryPaths(get_settings().library_dir)
+    record = add_local_image(
+        session,
+        paths,
+        model,
+        file.filename or "image.png",
+        file.file,
+    )
+    return {
+        "id": int(record.id),
+        "rel_path": record.rel_path,
+        "kind": record.kind,
+        "position": int(record.position),
+        "size": int(record.size),
+        "sha256": record.sha256,
+    }
+
+
+@router.delete("/models/{key}/local/images")
+def remove_local_model_image(
+    key: str,
+    rel_path: str = Query(..., min_length=1),
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Delete an image from a local model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    paths = LibraryPaths(get_settings().library_dir)
+    delete_local_image(session, paths, model, rel_path)
+    return {"success": True, "cover_rel": model.cover_rel}
+
+
+@router.post("/models/{key}/local/images/cover")
+def select_local_model_cover(
+    key: str,
+    body: LocalCoverRequest,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Set the cover image of a local model."""
+    del _identity
+    model = resolve_model_key(session, key)
+    updated = set_local_cover(session, model, body.rel_path)
+    return _serialize_local_model(updated)
+
+
+@router.post("/local-library/merge")
+def merge_local_library_models(
+    body: LocalMergeRequest,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Merge local source models into a local target model."""
+    del _identity
+    paths = LibraryPaths(get_settings().library_dir)
+    merged = merge_local_models(session, paths, body.target_key, body.source_keys)
+    return _serialize_local_model(merged)
