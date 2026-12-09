@@ -28,13 +28,13 @@ export const routes = [
       {
         path: "settings",
         name: "settings",
-        component: () => import("./pages/HomePage.vue"),
+        component: () => import("./pages/SettingsPage.vue"),
         meta: { title: "设置 | makerhub" },
       },
       {
         path: "logs",
         name: "logs",
-        component: () => import("./pages/HomePage.vue"),
+        component: () => import("./pages/LogsPage.vue"),
         meta: { title: "日志 | makerhub" },
       },
     ],
