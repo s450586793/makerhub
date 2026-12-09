@@ -30,6 +30,7 @@ _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 ROUTER_MODULES: tuple[str, ...] = (
     "makerhub.core.api",
     "makerhub.accounts.api",
+    "makerhub.jobs.api",
 )
 
 PUBLIC_API_PATHS: frozenset[str] = frozenset(
