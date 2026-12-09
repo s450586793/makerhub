@@ -50,6 +50,7 @@ MODEL_MODULES: tuple[str, ...] = (
     "makerhub.core.settings_store",
     "makerhub.core.logs",
     "makerhub.core.users",
+    "makerhub.core.auth",
 )
 
 _engines: dict[str, Engine] = {}
