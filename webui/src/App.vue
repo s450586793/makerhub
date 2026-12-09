@@ -1,5 +1,7 @@
 <template>
-  <main class="app-shell">
-    <h1>MakerHub</h1>
-  </main>
+  <RouterView />
 </template>
+
+<script setup>
+import { RouterView } from "vue-router";
+</script>
