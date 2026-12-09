@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from typing import Any
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -26,6 +30,7 @@ from makerhub.jobs.queue import enqueue
 from makerhub.library.models import Model
 from makerhub.library.repository import SourceModel, upsert_source_model
 from makerhub.sites.profiles import SiteKey
+from makerhub.tests.verification.fakes import FakeClock, ScriptedGateway
 
 _GATE_ERRORS = {
     "verification_required": VerificationRequired,
@@ -109,3 +114,89 @@ def make_source_model():
         return upsert_source_model(session, src)
 
     return _create
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    """Deterministic UTC clock starting at 2026-12-10T00:00:00Z."""
+    return FakeClock(datetime(2026, 12, 10, 0, 0, tzinfo=UTC))
+
+
+@pytest.fixture
+def gw() -> ScriptedGateway:
+    """Scripted browser gateway double."""
+    return ScriptedGateway()
+
+
+@pytest.fixture
+def rechecks(db_session: Session, set_gate):
+    """Callable recorder for ``recheck_fn`` that updates the gate state and returns it."""
+
+    class _RecheckRecorder:
+        def __init__(self) -> None:
+            self.calls: list[tuple[SiteKey, GateKind]] = []
+            self.result_state: str = "ok"
+
+        def __call__(self, site: SiteKey, kind: GateKind):
+            self.calls.append((site, kind))
+            if self.result_state == "ok":
+                gate = get_gate(db_session, site, kind)
+                if GateState(gate.state) in TRIPPED:
+                    mark_rechecking(db_session, site, kind)
+                mark_ok(db_session, site, kind)
+            else:
+                set_gate(db_session, site, kind, self.result_state)
+            return get_gate(db_session, site, kind)
+
+    return _RecheckRecorder()
+
+
+@pytest.fixture
+def quota():
+    """Callable recorder for ``reserve_quota``."""
+
+    class _QuotaRecorder:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.result: bool = True
+
+        def __call__(self, session: Session, site: SiteKey) -> bool:
+            del session
+            self.calls.append(site)
+            return self.result
+
+    return _QuotaRecorder()
+
+
+@pytest.fixture
+def manager(db_session: Session, gw: ScriptedGateway, rechecks, quota, clock: FakeClock):
+    """Configured ``VerificationManager`` wired to test doubles and ``db_session``."""
+    from makerhub.verification.sessions import VerificationManager
+
+    return VerificationManager(
+        session_factory=lambda: nullcontext(db_session),
+        gateway_factory=lambda: gw,
+        recheck_fn=rechecks,
+        reserve_quota=quota,
+        now=clock,
+    )
+
+
+@pytest.fixture
+def events(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    """Capture ``publish`` calls from ``makerhub.verification.sessions``."""
+    recorded: list[tuple[str, dict[str, Any]]] = []
+
+    def _fake_publish(
+        session: Session,
+        topic: str,
+        payload: dict[str, Any],
+        *,
+        job_id: int | None = None,
+    ) -> int:
+        del session, job_id
+        recorded.append((topic, payload))
+        return len(recorded)
+
+    monkeypatch.setattr("makerhub.verification.sessions.publish", _fake_publish)
+    return recorded
