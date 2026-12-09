@@ -56,6 +56,7 @@ MODEL_MODULES: tuple[str, ...] = (
     "makerhub.library.models",
     "makerhub.archive.models",
     "makerhub.subscriptions.models",
+    "makerhub.sharing.models",
 )
 
 _engines: dict[str, Engine] = {}

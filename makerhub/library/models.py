@@ -26,12 +26,19 @@ from makerhub.core.db import Base
 MODEL_FILE_STATES: tuple[str, ...] = ("present", "missing", "verification_required")
 _MODEL_FILE_STATE_SQL = ", ".join(repr(s) for s in MODEL_FILE_STATES)
 
+PREVIEW_STATUSES: tuple[str, ...] = ("none", "pending", "ready", "failed")
+_PREVIEW_STATUS_SQL = ", ".join(repr(s) for s in PREVIEW_STATUSES)
+
 
 class Model(Base):
     """ORM model for the ``models`` library catalog table."""
 
     __tablename__ = "models"
     __table_args__ = (
+        CheckConstraint(
+            f"preview_status IN ({_PREVIEW_STATUS_SQL})",
+            name="preview_status",
+        ),
         Index(
             "ix_models_deleted_created",
             "deleted_at",
@@ -82,6 +89,13 @@ class Model(Base):
         nullable=False,
         server_default=text("''"),
     )
+    preview_status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default=text("'none'"),
+        default="none",
+    )
+    preview_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
