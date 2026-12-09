@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -231,3 +232,187 @@ def retry_job(session: Session, job_id: int) -> Job:
     session.flush()
     publish(session, TOPIC_JOB_UPDATED, job_to_dict(job), job_id=job.id)
     return job
+
+
+_CLAIM_SQL = text("""
+WITH picked AS (
+  SELECT id FROM jobs
+  WHERE state = 'queued' AND next_run_at <= now() AND kind = ANY(:kinds)
+  ORDER BY priority DESC, next_run_at, id
+  LIMIT :limit
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE jobs
+SET state = 'running',
+    attempts = attempts + 1,
+    locked_by = :worker,
+    heartbeat_at = now(),
+    started_at = now(),
+    finished_at = NULL,
+    blocked_by = NULL,
+    updated_at = now()
+FROM picked
+WHERE jobs.id = picked.id
+RETURNING jobs.id
+""")
+
+
+def claim(
+    session: Session,
+    worker_id: str,
+    kinds: Sequence[str],
+    *,
+    limit: int = 1,
+) -> list[Job]:
+    """Claim up to ``limit`` queued jobs matching ``kinds`` using ``SKIP LOCKED``."""
+    kind_list = list(kinds)
+    if not kind_list or limit <= 0:
+        return []
+
+    rows = session.execute(
+        _CLAIM_SQL,
+        {"kinds": kind_list, "limit": limit, "worker": worker_id},
+    ).mappings()
+    ids = [row["id"] for row in rows]
+    if not ids:
+        return []
+
+    jobs = list(
+        session.scalars(
+            select(Job)
+            .where(Job.id.in_(ids))
+            .order_by(Job.priority.desc(), Job.next_run_at.asc(), Job.id.asc())
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+    for job in jobs:
+        publish(session, TOPIC_JOB_UPDATED, job_to_dict(job), job_id=job.id)
+    return jobs
+
+
+def _transition_running_job(
+    session: Session,
+    job_id: int,
+    worker_id: str,
+    **values: Any,
+) -> bool:
+    """Apply a conditional state update on a running job owned by ``worker_id``."""
+    updated_id = session.scalar(
+        update(Job)
+        .where(
+            Job.id == job_id,
+            Job.state == JobState.running.value,
+            Job.locked_by == worker_id,
+        )
+        .values(updated_at=func.now(), **values)
+        .returning(Job.id)
+    )
+    if updated_id is None:
+        return False
+
+    job = session.scalar(
+        select(Job)
+        .where(Job.id == updated_id)
+        .execution_options(populate_existing=True)
+    )
+    if job is not None:
+        publish(session, TOPIC_JOB_UPDATED, job_to_dict(job), job_id=job.id)
+    return True
+
+
+def complete_job(
+    session: Session,
+    job_id: int,
+    worker_id: str,
+    result: dict[str, Any] | None,
+) -> bool:
+    """Mark a running job as ``succeeded`` if still owned by ``worker_id``."""
+    return _transition_running_job(
+        session,
+        job_id,
+        worker_id,
+        state=JobState.succeeded.value,
+        result=result,
+        finished_at=func.now(),
+        progress_percent=100,
+        locked_by=None,
+    )
+
+
+def fail_job(
+    session: Session,
+    job_id: int,
+    worker_id: str,
+    error: Exception,
+) -> bool:
+    """Mark a running job as ``failed`` with serialized error details."""
+    code, detail = error_payload(error)
+    return _transition_running_job(
+        session,
+        job_id,
+        worker_id,
+        state=JobState.failed.value,
+        last_error_code=code,
+        last_error_detail=detail,
+        finished_at=func.now(),
+        locked_by=None,
+    )
+
+
+def reschedule_job(
+    session: Session,
+    job_id: int,
+    worker_id: str,
+    error: Exception,
+    delay_s: float,
+) -> bool:
+    """Return a running job to ``queued`` with a delayed ``next_run_at``."""
+    code, detail = error_payload(error)
+    return _transition_running_job(
+        session,
+        job_id,
+        worker_id,
+        state=JobState.queued.value,
+        next_run_at=func.now() + timedelta(seconds=delay_s),
+        last_error_code=code,
+        last_error_detail=detail,
+        locked_by=None,
+    )
+
+
+def block_job(
+    session: Session,
+    job_id: int,
+    worker_id: str,
+    blocked_by: str,
+    error: Exception | None,
+) -> bool:
+    """Transition a running job to ``blocked`` and refund its attempt counter."""
+    values: dict[str, Any] = {
+        "state": JobState.blocked.value,
+        "blocked_by": blocked_by,
+        "attempts": Job.attempts - 1,
+        "locked_by": None,
+    }
+    if error is not None:
+        code, detail = error_payload(error)
+        values["last_error_code"] = code
+        values["last_error_detail"] = detail
+    return _transition_running_job(session, job_id, worker_id, **values)
+
+
+def heartbeat(session: Session, worker_id: str, job_ids: Sequence[int]) -> int:
+    """Refresh ``heartbeat_at`` for running jobs owned by ``worker_id``."""
+    ids = list(job_ids)
+    if not ids:
+        return 0
+    result = session.execute(
+        update(Job)
+        .where(
+            Job.state == JobState.running.value,
+            Job.locked_by == worker_id,
+            Job.id.in_(ids),
+        )
+        .values(heartbeat_at=func.now())
+    )
+    return int(result.rowcount or 0)
