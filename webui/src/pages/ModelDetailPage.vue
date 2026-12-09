@@ -135,6 +135,16 @@
               <span>编辑模型</span>
             </button>
 
+            <button
+              type="button"
+              class="btn"
+              data-test="share-model-btn"
+              @click="shareDialogOpen = true"
+            >
+              <Share2 :size="15" aria-hidden="true" />
+              <span>分享</span>
+            </button>
+
             <a
               :href="downloadAllUrl(detail.id)"
               download
@@ -182,6 +192,13 @@
         @close="editModalOpen = false"
         @saved="onLocalModelSaved"
       />
+
+      <ShareDialog
+        :open="shareDialogOpen"
+        mode="create"
+        :model-keys="detail ? [String(detail.id)] : []"
+        @close="shareDialogOpen = false"
+      />
     </template>
   </div>
 </template>
@@ -198,12 +215,14 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Share2,
 } from "@lucide/vue";
 import ModelGallery from "../components/library/ModelGallery.vue";
 import ModelFileList from "../components/library/ModelFileList.vue";
 import ModelAttachments from "../components/library/ModelAttachments.vue";
 import ModelComments from "../components/library/ModelComments.vue";
 import LocalModelEditModal from "../components/local/LocalModelEditModal.vue";
+import ShareDialog from "../components/sharing/ShareDialog.vue";
 import {
   createBambuLink,
   downloadAllUrl,
@@ -224,6 +243,7 @@ const flagBusy = ref(false);
 const refreshBusy = ref(false);
 const busyFileId = ref(null);
 const editModalOpen = ref(false);
+const shareDialogOpen = ref(false);
 
 const isLocalModel = computed(
   () => detail.value?.origin === "local" || detail.value?.source === "local",
