@@ -2,8 +2,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
 vi.mock('../api/jobs.js', () => ({ listJobs: vi.fn(), getJobCounts: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), retryJob: vi.fn() }))
+vi.mock('../api/archive.js', () => ({
+  submitArchive: vi.fn(),
+  listMissing3mf: vi.fn(),
+  retryMissing3mf: vi.fn(),
+  retryAllMissing3mf: vi.fn(),
+  cancelMissing3mf: vi.fn(),
+  getThreeMfQuota: vi.fn(),
+}))
 vi.mock('../stores/events.js', () => ({ subscribeEvents: vi.fn() }))
 import * as api from '../api/jobs.js'
+import * as archiveApi from '../api/archive.js'
 import { subscribeEvents } from '../stores/events.js'
 import TasksPage from './TasksPage.vue'
 
@@ -16,6 +25,8 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks()
   api.listJobs.mockResolvedValue({ items: [job({ id: 2, state: 'failed', last_error_code: 'not_found' }), job({ id: 1 })], counts, next_before_id: null })
   api.getJobCounts.mockResolvedValue({ counts: { ...counts, queued: 2 } })
+  archiveApi.listMissing3mf.mockResolvedValue({ total: 0, items: [] })
+  archiveApi.getThreeMfQuota.mockResolvedValue({ items: [] })
   subscribeEvents.mockImplementation((p, fn) => { onEvent = fn; return unsubscribe })
 })
 afterEach(() => vi.useRealTimers())

@@ -19,6 +19,8 @@
       </div>
     </PageToolbar>
 
+    <ArchiveSubmitForm @submitted="onArchiveSubmitted" />
+
     <p v-if="actionError" class="form-error" data-test="action-error">{{ actionError }}</p>
     <p v-else-if="loadError" class="form-error">{{ loadError }}</p>
 
@@ -42,6 +44,8 @@
       </button>
     </div>
 
+    <MissingThreeMfPanel :refresh-key="missingRefreshKey" />
+
     <JobDetailPanel
       v-if="selectedJobId !== null"
       :job-id="selectedJobId"
@@ -53,6 +57,8 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PageToolbar from '../components/PageToolbar.vue'
+import ArchiveSubmitForm from '../components/archive/ArchiveSubmitForm.vue'
+import MissingThreeMfPanel from '../components/archive/MissingThreeMfPanel.vue'
 import JobTable from '../components/jobs/JobTable.vue'
 import JobDetailPanel from '../components/jobs/JobDetailPanel.vue'
 import { STATE_LABELS } from '../components/jobs/format.js'
@@ -79,6 +85,7 @@ const loadError = ref('')
 const actionError = ref('')
 const busyIds = ref([])
 const selectedJobId = ref(null)
+const missingRefreshKey = ref(0)
 
 let unsubscribe = null
 let countsTimer = null
@@ -190,6 +197,11 @@ function onCancel(id) {
 
 function onRetry(id) {
   return runJobAction(id, retryJob)
+}
+
+function onArchiveSubmitted() {
+  missingRefreshKey.value += 1
+  void fetchJobs()
 }
 
 function scheduleCountsRefresh() {
