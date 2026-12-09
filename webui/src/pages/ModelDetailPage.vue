@@ -131,18 +131,24 @@
         />
       </section>
 
-      <section data-test="attachments-slot" class="model-section"></section>
+      <ModelAttachments
+        data-test="attachments-slot"
+        :model-key="detail.id"
+        :attachments="detail.attachments || []"
+        @changed="onAttachmentsChanged"
+      />
 
       <section v-if="detail.description_html" class="model-section">
         <h2 class="model-section__title">模型说明</h2>
         <div class="model-detail__desc surface" v-html="detail.description_html" />
       </section>
 
-      <section
+      <ModelComments
         v-if="detail.show_comments"
         data-test="comments-slot"
-        class="model-section"
-      ></section>
+        :model-key="detail.id"
+        :total="detail.comments_total || 0"
+      />
     </template>
   </div>
 </template>
@@ -160,6 +166,8 @@ import {
 } from "@lucide/vue";
 import ModelGallery from "../components/library/ModelGallery.vue";
 import ModelFileList from "../components/library/ModelFileList.vue";
+import ModelAttachments from "../components/library/ModelAttachments.vue";
+import ModelComments from "../components/library/ModelComments.vue";
 import {
   createBambuLink,
   downloadAllUrl,
@@ -253,6 +261,12 @@ async function onOpenBambu(fileId) {
     actionError.value = err?.message || "生成 Bambu Studio 链接失败";
   } finally {
     busyFileId.value = null;
+  }
+}
+
+function onAttachmentsChanged(nextAttachments) {
+  if (detail.value) {
+    detail.value.attachments = nextAttachments;
   }
 }
 
