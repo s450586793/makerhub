@@ -167,6 +167,11 @@ class ModelSource(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    last_refreshed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    refresh_error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     model: Mapped[Model] = relationship(back_populates="sources")
 
