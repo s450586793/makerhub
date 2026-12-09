@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from croniter import CroniterError, croniter
-from sqlalchemy import or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from makerhub.archive.discovery import DiscoveryResult
@@ -16,9 +18,9 @@ from makerhub.core.db import utcnow
 from makerhub.core.errors import MakerHubError
 from makerhub.core.redact import redact
 from makerhub.core.settings_store import get_setting, set_setting
-from makerhub.jobs.models import Job, JobState
+from makerhub.jobs.models import ACTIVE_STATES, Job, JobState
 from makerhub.jobs.queue import cancel, enqueue
-from makerhub.library.models import ModelSource
+from makerhub.library.models import Model, ModelSource
 from makerhub.subscriptions.models import Subscription, SubscriptionItem
 from makerhub.subscriptions.urls import (
     SourceRef,
@@ -36,12 +38,18 @@ __all__ = [
     "apply_discovery",
     "create_subscription",
     "delete_subscription",
+    "dt_iso",
     "get_defaults",
     "get_subscription",
     "list_subscriptions",
+    "load_running_ids",
     "next_run_after",
     "record_sync_error",
     "save_defaults",
+    "serialize_subscription",
+    "serialize_subscriptions",
+    "subscription_counts",
+    "subscription_error_dict",
     "update_subscription",
     "validate_cron",
 ]
@@ -457,3 +465,150 @@ def record_sync_error(
     sub.last_error_message = str(redact(error.message))
     sub.updated_at = current_time
     session.flush()
+
+
+def dt_iso(value: datetime | None) -> str | None:
+    """Format an optional datetime as a UTC ISO-8601 string."""
+    if value is None:
+        return None
+    return _aware_utc(value).isoformat()
+
+
+def subscription_error_dict(sub: Subscription) -> dict[str, str] | None:
+    """Return the serialized last_error dict for a subscription, or None."""
+    if sub.last_error_code is None:
+        return None
+    return {"code": sub.last_error_code, "message": sub.last_error_message or ""}
+
+
+def subscription_counts(
+    session: Session,
+    sub_ids: Sequence[int],
+) -> dict[int, dict[str, int | None]]:
+    """Compute discovered, archived, missing, removed, and expected_total counts per subscription."""
+    unique_ids = list(dict.fromkeys(sub_ids))
+    if not unique_ids:
+        return {}
+
+    counts_by_id: dict[int, dict[str, int | None]] = {}
+    for sub_id, expected_total in session.execute(
+        select(Subscription.id, Subscription.expected_total).where(Subscription.id.in_(unique_ids))
+    ).all():
+        counts_by_id[sub_id] = {
+            "discovered": 0,
+            "archived": 0,
+            "missing": 0,
+            "removed": 0,
+            "expected_total": expected_total,
+        }
+
+    if not counts_by_id:
+        return {}
+
+    is_archived = and_(Model.id.is_not(None), Model.deleted_at.is_(None))
+    is_unarchived = or_(Model.id.is_(None), Model.deleted_at.is_not(None))
+    stmt = (
+        select(
+            SubscriptionItem.subscription_id,
+            func.count(case((SubscriptionItem.removed_at.is_(None), 1))).label("discovered"),
+            func.count(
+                case((and_(SubscriptionItem.removed_at.is_(None), is_archived), 1))
+            ).label("archived"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            SubscriptionItem.removed_at.is_(None),
+                            is_unarchived,
+                            SubscriptionItem.baseline.is_(False),
+                        ),
+                        1,
+                    )
+                )
+            ).label("missing"),
+            func.count(case((SubscriptionItem.removed_at.is_not(None), 1))).label("removed"),
+        )
+        .select_from(SubscriptionItem)
+        .join(Subscription, Subscription.id == SubscriptionItem.subscription_id)
+        .outerjoin(
+            ModelSource,
+            and_(
+                ModelSource.site == Subscription.site,
+                ModelSource.source_model_id == SubscriptionItem.source_model_id,
+            ),
+        )
+        .outerjoin(Model, Model.id == ModelSource.model_id)
+        .where(SubscriptionItem.subscription_id.in_(list(counts_by_id)))
+        .group_by(SubscriptionItem.subscription_id)
+    )
+    for sub_id, discovered, archived, missing, removed in session.execute(stmt).all():
+        target = counts_by_id[sub_id]
+        target["discovered"] = int(discovered)
+        target["archived"] = int(archived)
+        target["missing"] = int(missing)
+        target["removed"] = int(removed)
+    return counts_by_id
+
+
+def load_running_ids(session: Session, subs: Sequence[Subscription]) -> set[int]:
+    """Return subscription IDs that currently have an active sync job."""
+    if not subs:
+        return set()
+    keys = [f"sync_subscription:{sub.id}" for sub in subs]
+    active_keys = set(
+        session.scalars(
+            select(Job.dedupe_key).where(
+                Job.dedupe_key.in_(keys),
+                Job.state.in_(ACTIVE_STATES),
+            )
+        ).all()
+    )
+    return {sub.id for sub in subs if f"sync_subscription:{sub.id}" in active_keys}
+
+
+def serialize_subscription(
+    sub: Subscription,
+    *,
+    counts: dict[str, int | None],
+    running: bool,
+) -> dict[str, Any]:
+    """Serialize a single ``Subscription`` ORM row into the public API dict."""
+    return {
+        "id": sub.id,
+        "name": sub.name,
+        "kind": sub.kind,
+        "site": sub.site,
+        "url": sub.url,
+        "cron": sub.cron,
+        "enabled": sub.enabled,
+        "origin": sub.origin,
+        "initialize_from_source": sub.initialize_from_source,
+        "owner_name": sub.owner_name,
+        "avatar_url": sub.avatar_url,
+        "next_run_at": dt_iso(sub.next_run_at),
+        "last_run_at": dt_iso(sub.last_run_at),
+        "last_success_at": dt_iso(sub.last_success_at),
+        "last_error": subscription_error_dict(sub),
+        "counts": counts,
+        "running": running,
+        "created_at": dt_iso(sub.created_at),
+    }
+
+
+def serialize_subscriptions(
+    session: Session,
+    subs: Sequence[Subscription],
+) -> list[dict[str, Any]]:
+    """Serialize multiple subscriptions with batched counts and running status."""
+    if not subs:
+        return []
+    counts_by_id = subscription_counts(session, [sub.id for sub in subs])
+    running_ids = load_running_ids(session, subs)
+    return [
+        serialize_subscription(
+            sub,
+            counts=counts_by_id[sub.id],
+            running=sub.id in running_ids,
+        )
+        for sub in subs
+    ]
