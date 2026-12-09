@@ -71,3 +71,40 @@ def db_session(migrated_db):
         session.close()
     trans.rollback()
     conn.close()
+
+
+ADMIN_PASSWORD = "correct-horse-battery"
+
+
+@pytest.fixture
+def admin_password(db_session, test_settings):
+    users.ensure_admin(
+        db_session,
+        config_dir=test_settings.config_dir,
+        env_password=ADMIN_PASSWORD,
+    )
+    return ADMIN_PASSWORD
+
+
+@pytest.fixture
+def client(db_session, test_settings, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from makerhub.core.app import create_app
+
+    monkeypatch.setenv("MAKERHUB_WEBUI_DIST", str(tmp_path / "no-dist"))
+    with TestClient(
+        create_app(),
+        base_url="http://testserver",
+        headers={"Origin": "http://testserver"},
+    ) as c:
+        yield c
+
+
+@pytest.fixture
+def auth_client(client, admin_password):
+    r = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": admin_password},
+    )
+    assert r.status_code == 200
+    return client
