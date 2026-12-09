@@ -5,15 +5,18 @@ from __future__ import annotations
 from makerhub.jobs.models import Job, JobEvent, JobKind, JobState
 from makerhub.jobs.queue import cancel, enqueue, unblock
 from makerhub.jobs.retry import Decision, decide
+from makerhub.jobs.worker import JobContext, handler
 
 __all__ = [
     "Decision",
     "Job",
+    "JobContext",
     "JobEvent",
     "JobKind",
     "JobState",
     "cancel",
     "decide",
     "enqueue",
+    "handler",
     "unblock",
 ]
