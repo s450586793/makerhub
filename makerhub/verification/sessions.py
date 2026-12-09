@@ -301,40 +301,47 @@ class VerificationManager:
                 self._sessions[site] = cap_session
                 self._emit(db, cap_session)
 
-                gateway = self._gateway_factory()
-                try:
-                    raw = gateway.get_challenge(site, target.model_id, target.instance_id)
-                except (CloudflareChallenge, AuthExpired) as err:
+            gateway = self._gateway_factory()
+            try:
+                raw = gateway.get_challenge(site, target.model_id, target.instance_id)
+            except (CloudflareChallenge, AuthExpired) as err:
+                with self._session_factory() as db:
                     trip_gate(db, site, kinds[0], err)
                     cap_session.status = "failed"
                     cap_session.error_code = err.code
                     cap_session.message = err.message
                     cap_session.retry_after = self._now() + timedelta(seconds=FAILURE_COOLDOWN_S)
                     return self._emit(db, cap_session)
-                except BrowserError as err:
+            except BrowserError as err:
+                with self._session_factory() as db:
                     cap_session.status = "failed"
                     cap_session.error_code = err.code
                     cap_session.message = err.message
                     cap_session.retry_after = self._now() + timedelta(seconds=FAILURE_COOLDOWN_S)
                     return self._emit(db, cap_session)
 
-                sanitized = public_challenge(raw)
-                if sanitized is not None:
+            sanitized = public_challenge(raw)
+            if sanitized is not None:
+                with self._session_factory() as db:
                     cap_session.status = "challenge"
                     cap_session.challenge_id = uuid4().hex
                     cap_session.challenge = sanitized
                     cap_session.expires_at = self._now() + timedelta(seconds=SESSION_SECONDS)
                     return self._emit(db, cap_session)
 
-                all_ok = True
+            with self._session_factory() as db:
                 for kind in kinds:
                     gate = get_gate(db, site, kind)
                     if GateState(gate.state) in TRIPPED:
                         mark_rechecking(db, site, kind)
-                    rechecked = self._recheck_fn(site, kind)
-                    if rechecked.state != GateState.ok.value:
-                        all_ok = False
 
+            all_ok = True
+            for kind in kinds:
+                rechecked = self._recheck_fn(site, kind)
+                if rechecked.state != GateState.ok.value:
+                    all_ok = False
+
+            with self._session_factory() as db:
                 if all_ok:
                     cap_session.status = "completed"
                     cap_session.message = "MW 已不再要求验证，队列已自动恢复。"

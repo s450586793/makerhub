@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 import re
 
@@ -10,7 +11,11 @@ import pytest
 
 from makerhub.accounts.gates import get_gate
 from makerhub.browser.errors import CloudflareChallenge, NetworkError
-from makerhub.verification.sessions import VerificationSessionError, next_quota_reset
+from makerhub.verification.sessions import (
+    VerificationManager,
+    VerificationSessionError,
+    next_quota_reset,
+)
 
 RAW = {"captchaId": "a" * 32}
 
@@ -238,3 +243,48 @@ def test_next_quota_reset_is_shanghai_midnight():
     assert next_quota_reset(datetime(2026, 12, 10, 16, 0, tzinfo=UTC)) == datetime(
         2026, 12, 11, 16, 0, tzinfo=UTC
     )
+
+
+def test_ensure_does_not_hold_db_session_during_external_io(
+    db_session,
+    gw,
+    rechecks,
+    quota,
+    clock,
+    set_gate,
+    blocked_download_job,
+):
+    set_gate(db_session, "cn", "three_mf", "verification_required")
+    blocked_download_job(db_session, "cn", "111", "222")
+
+    in_tx = {"active": False, "get_challenge_in_tx": None, "recheck_in_tx": None}
+
+    @contextmanager
+    def tracked_session():
+        in_tx["active"] = True
+        try:
+            yield db_session
+        finally:
+            in_tx["active"] = False
+
+    class _TrackingGateway:
+        def get_challenge(self, site, model_id, instance_id):
+            in_tx["get_challenge_in_tx"] = in_tx["active"]
+            return {}
+
+    def tracked_recheck(site, kind):
+        in_tx["recheck_in_tx"] = in_tx["active"]
+        return rechecks(site, kind)
+
+    mgr = VerificationManager(
+        session_factory=tracked_session,
+        gateway_factory=_TrackingGateway,
+        recheck_fn=tracked_recheck,
+        reserve_quota=quota,
+        now=clock,
+    )
+
+    s = mgr.ensure("cn")
+    assert s["status"] == "completed"
+    assert in_tx["get_challenge_in_tx"] is False
+    assert in_tx["recheck_in_tx"] is False
