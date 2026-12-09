@@ -20,11 +20,14 @@ from makerhub.sharing.service import (
     cleanup_expired_shares,
     create_share,
     ensure_share_code,
+    execute_share_import,
     list_shares,
     normalize_public_base_url,
     normalize_share_options,
+    preview_share_import,
     resolve_share_file,
     revoke_share,
+    test_public_base_url,
     validate_share_by_access_code,
     validate_share_by_token,
 )
@@ -60,6 +63,12 @@ class ShareCleanupPayload(BaseModel):
     """Request payload for cleaning up expired shares."""
 
     include_expired: bool = True
+
+
+class ShareReceivePayload(BaseModel):
+    """Request payload for previewing or importing a remote share code."""
+
+    share_code: str = ""
 
 
 def _load_sharing_config(session: Session) -> dict[str, Any]:
@@ -158,6 +167,27 @@ def save_sharing_config(
     }
     set_setting(session, _SHARING_SETTING_KEY, stored)
     return stored
+
+
+@router.post("/config/sharing/test")
+def test_sharing_config(
+    payload: SharingConfigPayload,
+    _identity: auth.Identity = auth.require_user(),
+) -> dict[str, Any]:
+    """Test reachability of a public sharing base URL."""
+    del _identity
+    return test_public_base_url(payload.public_base_url)
+
+
+@router.get("/config/sharing/check")
+def check_sharing_config(
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Check reachability of the persisted public sharing base URL."""
+    del _identity
+    cfg = _load_sharing_config(session)
+    return test_public_base_url(cfg["public_base_url"])
 
 
 @router.post("/sharing/create")
@@ -263,3 +293,26 @@ def cleanup_model_shares(
         "items": items,
         "count": len(items),
     }
+
+
+@router.post("/sharing/receive/preview")
+def preview_model_share_receive(
+    payload: ShareReceivePayload,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Fetch a remote share manifest and check for local duplicates."""
+    del _identity
+    return preview_share_import(session, payload.share_code)
+
+
+@router.post("/sharing/receive/import")
+def import_model_share_receive(
+    payload: ShareReceivePayload,
+    _identity: auth.Identity = auth.require_user(),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    """Download and import models from a remote share code into ``local/<uuid>/``."""
+    del _identity
+    paths = LibraryPaths(get_settings().library_dir)
+    return execute_share_import(session, paths, payload.share_code)
