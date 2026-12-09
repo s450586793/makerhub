@@ -1,0 +1,17 @@
+{
+  "id": 2416070,
+  "title": "Crowdfunding Demo",
+  "coverUrl": "https://cdn.example.test/models/2416070/cover.jpg",
+  "paidSetting": {
+    "crowdfunding": true
+  },
+  "crowdfundingInfo": {
+    "projectId": 8801
+  },
+  "instances": [
+    {
+      "id": 201,
+      "title": "Main Profile"
+    }
+  ]
+}

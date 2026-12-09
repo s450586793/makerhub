@@ -1,0 +1,52 @@
+{
+  "total": 23,
+  "hits": [
+    {
+      "comment": {
+        "commentId": "c1",
+        "commentContent": "Very clean print!",
+        "commentTime": "2026-04-21T10:00:00Z",
+        "likeCount": 5,
+        "replyCount": 3,
+        "user": {"nickName": "Alice", "avatarUrl": "https://cdn.example.test/a/alice.jpg"},
+        "replies": [
+          {
+            "commentId": "c1-r1",
+            "rootCommentId": "c1",
+            "commentContent": "Thanks!",
+            "commentTime": "2026-04-21T10:05:00Z",
+            "user": {"nickName": "Maker Studio"}
+          }
+        ]
+      }
+    },
+    {
+      "ratingItem": {
+        "id": "c2",
+        "score": 5,
+        "instanceId": "101",
+        "content": "Prints great in PLA",
+        "createTime": "2026-04-21 11:00:00",
+        "creator": {"name": "Bob"}
+      }
+    },
+    {"comment": {"commentId": "c3", "commentContent": "Comment 03", "commentTime": "2026-04-21T12:00:00Z", "user": {"nickName": "U3"}}},
+    {"comment": {"commentId": "c4", "commentContent": "Comment 04", "commentTime": "2026-04-21T12:01:00Z", "user": {"nickName": "U4"}}},
+    {"comment": {"commentId": "c5", "commentContent": "Comment 05", "commentTime": "2026-04-21T12:02:00Z", "user": {"nickName": "U5"}}},
+    {"comment": {"commentId": "c6", "commentContent": "Comment 06", "commentTime": "2026-04-21T12:03:00Z", "user": {"nickName": "U6"}}},
+    {"comment": {"commentId": "c7", "commentContent": "Comment 07", "commentTime": "2026-04-21T12:04:00Z", "user": {"nickName": "U7"}}},
+    {"comment": {"commentId": "c8", "commentContent": "Comment 08", "commentTime": "2026-04-21T12:05:00Z", "user": {"nickName": "U8"}}},
+    {"comment": {"commentId": "c9", "commentContent": "Comment 09", "commentTime": "2026-04-21T12:06:00Z", "user": {"nickName": "U9"}}},
+    {"comment": {"commentId": "c10", "commentContent": "Comment 10", "commentTime": "2026-04-21T12:07:00Z", "user": {"nickName": "U10"}}},
+    {"comment": {"commentId": "c11", "commentContent": "Comment 11", "commentTime": "2026-04-21T12:08:00Z", "user": {"nickName": "U11"}}},
+    {"comment": {"commentId": "c12", "commentContent": "Comment 12", "commentTime": "2026-04-21T12:09:00Z", "user": {"nickName": "U12"}}},
+    {"comment": {"commentId": "c13", "commentContent": "Comment 13", "commentTime": "2026-04-21T12:10:00Z", "user": {"nickName": "U13"}}},
+    {"comment": {"commentId": "c14", "commentContent": "Comment 14", "commentTime": "2026-04-21T12:11:00Z", "user": {"nickName": "U14"}}},
+    {"comment": {"commentId": "c15", "commentContent": "Comment 15", "commentTime": "2026-04-21T12:12:00Z", "user": {"nickName": "U15"}}},
+    {"comment": {"commentId": "c16", "commentContent": "Comment 16", "commentTime": "2026-04-21T12:13:00Z", "user": {"nickName": "U16"}}},
+    {"comment": {"commentId": "c17", "commentContent": "Comment 17", "commentTime": "2026-04-21T12:14:00Z", "user": {"nickName": "U17"}}},
+    {"comment": {"commentId": "c18", "commentContent": "Comment 18", "commentTime": "2026-04-21T12:15:00Z", "user": {"nickName": "U18"}}},
+    {"comment": {"commentId": "c19", "commentContent": "Comment 19", "commentTime": "2026-04-21T12:16:00Z", "user": {"nickName": "U19"}}},
+    {"comment": {"commentId": "c20", "commentContent": "Comment 20", "commentTime": "2026-04-21T12:17:00Z", "user": {"nickName": "U20"}}}
+  ]
+}
