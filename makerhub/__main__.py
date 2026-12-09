@@ -16,6 +16,7 @@ from makerhub.core.app import uvicorn_options
 from makerhub.core.config import get_settings
 from makerhub.core.db import ensure_database, get_engine, run_migrations, schema_is_current
 from makerhub.jobs.worker import run_worker
+from makerhub.refresh.service import run_refresh_tick
 from makerhub.subscriptions.scheduler import run_due_subscriptions, start_scheduler
 
 
@@ -79,7 +80,7 @@ def _cmd_worker() -> int:
     with _stop_signals(stop):
         if not wait_for_schema():
             return 1
-        scheduler = start_scheduler(stop, ticks=[run_due_subscriptions])
+        scheduler = start_scheduler(stop, ticks=[run_due_subscriptions, run_refresh_tick])
         try:
             run_worker(get_settings().worker_concurrency, stop=stop)
         finally:
