@@ -75,6 +75,8 @@ class FakeGateway:
     def viewer_url(self, site: SiteKey) -> str | None:
         """Record ``viewer_url`` call and return queued URL or ``None``."""
         self.calls.append(("viewer_url", site))
+        if not self._queues.get(("viewer_url", site)):
+            return None
         return self._pop("viewer_url", site)
 
     def authorize_3mf(

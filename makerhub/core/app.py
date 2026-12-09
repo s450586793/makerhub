@@ -27,7 +27,10 @@ from makerhub.core.redact import redact
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-ROUTER_MODULES: tuple[str, ...] = ("makerhub.core.api",)
+ROUTER_MODULES: tuple[str, ...] = (
+    "makerhub.core.api",
+    "makerhub.accounts.api",
+)
 
 PUBLIC_API_PATHS: frozenset[str] = frozenset(
     {
