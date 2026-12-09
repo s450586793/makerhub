@@ -70,13 +70,13 @@ def test_worker_returns_nonzero_when_schema_wait_times_out(monkeypatch):
     assert entry.main(["worker"]) == 1
 
 
-def test_worker_starts_placeholder_when_schema_ready(monkeypatch, migrated_db):
+def test_worker_starts_worker_when_schema_ready(monkeypatch, migrated_db):
     started = threading.Event()
 
-    def fake_placeholder(stop):
+    def fake_worker(concurrency, *, stop):
         started.set()
 
-    monkeypatch.setattr(entry, "run_worker_placeholder", fake_placeholder)
+    monkeypatch.setattr(entry, "run_worker", fake_worker)
     assert entry.main(["worker"]) == 0
     assert started.is_set()
 
@@ -85,23 +85,14 @@ def test_worker_signal_sets_stop_and_restores_handler(monkeypatch, migrated_db):
     prev_term = signal.getsignal(signal.SIGTERM)
     observed = []
 
-    def fake_placeholder(stop):
+    def fake_worker(concurrency, *, stop):
         os.kill(os.getpid(), signal.SIGTERM)
         observed.append(stop.is_set())
 
-    monkeypatch.setattr(entry, "run_worker_placeholder", fake_placeholder)
+    monkeypatch.setattr(entry, "run_worker", fake_worker)
     assert entry.main(["worker"]) == 0
     assert observed == [True]
     assert signal.getsignal(signal.SIGTERM) is prev_term
-
-
-def test_run_worker_placeholder_logs_and_waits(monkeypatch):
-    logged = []
-    monkeypatch.setattr(entry, "log_event", lambda scope, level, msg, **kw: logged.append((scope, level, msg)))
-    stop = threading.Event()
-    stop.set()
-    entry.run_worker_placeholder(stop)
-    assert logged == [("worker", "info", "worker 已启动")]
 
 
 def test_unknown_command_exits_nonzero():

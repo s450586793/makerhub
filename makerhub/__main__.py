@@ -15,7 +15,7 @@ import uvicorn
 from makerhub.core.app import uvicorn_options
 from makerhub.core.config import get_settings
 from makerhub.core.db import ensure_database, get_engine, run_migrations, schema_is_current
-from makerhub.core.logs import log_event
+from makerhub.jobs.worker import run_worker
 
 
 def _prepare_database(database_url: str) -> None:
@@ -59,12 +59,6 @@ def wait_for_schema(timeout_s: float = 120.0, interval_s: float = 2.0) -> bool:
         time.sleep(min(interval_s, remaining))
 
 
-def run_worker_placeholder(stop: threading.Event) -> None:
-    """Stage 1 worker placeholder; Stage 3 replaces this with the job worker loop."""
-    log_event("worker", "info", "worker 已启动")
-    stop.wait()
-
-
 def _cmd_app() -> int:
     settings = get_settings()
     _prepare_database(settings.database_url)
@@ -84,9 +78,7 @@ def _cmd_worker() -> int:
     with _stop_signals(stop):
         if not wait_for_schema():
             return 1
-        # Stage 3 replaces this call with:
-        # makerhub.jobs.worker.run_worker(get_settings().worker_concurrency, stop=stop)
-        run_worker_placeholder(stop)
+        run_worker(get_settings().worker_concurrency, stop=stop)
     return 0
 
 

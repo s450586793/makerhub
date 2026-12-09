@@ -3,21 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 import importlib
+import os
+import socket
+import threading
 import time
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from makerhub.accounts.gates import GateKind, gate_key, is_open, trip_gate
-from makerhub.core.config import Settings
-from makerhub.core.db import utcnow
+from makerhub.accounts.service import recheck_due
+from makerhub.browser.gateway import get_gateway
+from makerhub.core.config import Settings, get_settings
+from makerhub.core.db import session_scope, utcnow
 from makerhub.core.errors import MakerHubError
 from makerhub.core.logs import log_event
 from makerhub.core.redact import redact
-from makerhub.jobs.events import TOPIC_JOB_PROGRESS, publish
+from makerhub.jobs.events import TOPIC_JOB_PROGRESS, prune_events, publish
 from makerhub.jobs.models import JOB_KINDS, Job, JobKind, JobState
 from makerhub.jobs.queue import (
     block_job,
@@ -25,7 +32,10 @@ from makerhub.jobs.queue import (
     complete_job,
     error_payload,
     fail_job,
+    heartbeat,
+    reclaim_stale,
     reschedule_job,
+    sweep_blocked,
 )
 from makerhub.jobs.retry import decide
 
@@ -33,6 +43,9 @@ if TYPE_CHECKING:
     from makerhub.browser.gateway import BrowserGateway
 
 PROGRESS_MIN_INTERVAL_S = 1.0
+POLL_INTERVAL_S = 1.0
+HEARTBEAT_INTERVAL_S = 30.0
+MAINTENANCE_INTERVAL_S = 30.0
 
 # Populated as concrete job handler modules are implemented.
 HANDLER_MODULES: tuple[str, ...] = ()
@@ -221,3 +234,139 @@ def run_once(ctx: JobContext, worker_id: str, *, limit: int = 1) -> list[int]:
     for job_id in job_ids:
         execute_claimed(ctx, job_id, worker_id)
     return job_ids
+
+
+def make_worker_id() -> str:
+    """Return a unique worker identifier combining hostname, pid, and random hex."""
+    return f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
+
+
+def _run_maintenance(ctx: JobContext) -> None:
+    """Run periodic queue, event retention, gate recheck, and idle browser cleanup."""
+    with ctx.session_factory() as session:
+        reclaim_stale(session)
+        sweep_blocked(session)
+        prune_events(session)
+    recheck_due()
+    stop_idle = getattr(ctx.gateway, "stop_idle", None)
+    if callable(stop_idle):
+        stop_idle()
+
+
+def _heartbeat_loop(
+    ctx: JobContext,
+    worker_id: str,
+    stop: threading.Event,
+    inflight: set[int],
+    inflight_lock: threading.Lock,
+) -> None:
+    """Periodically refresh heartbeats for all currently in-flight jobs until stopped."""
+    while not stop.wait(HEARTBEAT_INTERVAL_S):
+        with inflight_lock:
+            ids = list(inflight)
+        if not ids:
+            continue
+        try:
+            with ctx.session_factory() as session:
+                heartbeat(session, worker_id, ids)
+        except Exception as exc:
+            log_event(
+                "jobs",
+                "error",
+                f"worker 心跳更新失败: {exc}",
+                worker_id=worker_id,
+            )
+
+
+def run_worker(
+    concurrency: int,
+    *,
+    stop: threading.Event,
+    ctx: JobContext | None = None,
+) -> None:
+    """Run the thread-pool job worker loop with heartbeat and periodic maintenance."""
+    load_handlers()
+    context = ctx or JobContext(
+        session_factory=session_scope,
+        gateway=get_gateway(),
+        settings=get_settings(),
+    )
+    worker_id = make_worker_id()
+
+    with context.session_factory() as session:
+        reclaim_stale(session)
+
+    inflight: set[int] = set()
+    inflight_lock = threading.Lock()
+    hb_thread = threading.Thread(
+        target=_heartbeat_loop,
+        args=(context, worker_id, stop, inflight, inflight_lock),
+        name="makerhub-heartbeat",
+        daemon=True,
+    )
+    hb_thread.start()
+
+    last_maintenance = time.monotonic()
+
+    def _on_done(job_id: int) -> Callable[[Future[None]], None]:
+        def _callback(fut: Future[None]) -> None:
+            with inflight_lock:
+                inflight.discard(job_id)
+            if fut.cancelled():
+                return
+            exc = fut.exception()
+            if exc is not None:
+                log_event(
+                    "jobs",
+                    "error",
+                    f"任务执行器未捕获异常: {exc}",
+                    job_id=job_id,
+                    worker_id=worker_id,
+                )
+
+        return _callback
+
+    try:
+        with ThreadPoolExecutor(
+            max_workers=concurrency,
+            thread_name_prefix="makerhub-job",
+        ) as executor:
+            while not stop.is_set():
+                try:
+                    now = time.monotonic()
+                    if now - last_maintenance >= MAINTENANCE_INTERVAL_S:
+                        _run_maintenance(context)
+                        last_maintenance = now
+
+                    with inflight_lock:
+                        free = concurrency - len(inflight)
+
+                    claimed_ids: list[int] = []
+                    if free > 0:
+                        with context.session_factory() as session:
+                            jobs = claim(session, worker_id, list(REGISTRY), limit=free)
+                            claimed_ids = [job.id for job in jobs]
+
+                    for job_id in claimed_ids:
+                        with inflight_lock:
+                            inflight.add(job_id)
+                        try:
+                            fut = executor.submit(execute_claimed, context, job_id, worker_id)
+                        except Exception:
+                            with inflight_lock:
+                                inflight.discard(job_id)
+                            raise
+                        fut.add_done_callback(_on_done(job_id))
+
+                    if not claimed_ids:
+                        stop.wait(POLL_INTERVAL_S)
+                except Exception as exc:
+                    log_event(
+                        "jobs",
+                        "error",
+                        f"worker 主循环异常: {exc}",
+                        worker_id=worker_id,
+                    )
+                    stop.wait(5)
+    finally:
+        hb_thread.join(timeout=5)
