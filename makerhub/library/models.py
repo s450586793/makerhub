@@ -19,7 +19,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from makerhub.core.db import Base
 
@@ -31,6 +31,15 @@ class Model(Base):
     """ORM model for the ``models`` library catalog table."""
 
     __tablename__ = "models"
+    __table_args__ = (
+        Index(
+            "ix_models_deleted_created",
+            "deleted_at",
+            text("created_at DESC"),
+            text("id DESC"),
+        ),
+    )
+    __mapper_args__ = {"eager_defaults": True}
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     uuid: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
@@ -64,6 +73,15 @@ class Model(Base):
     )
     dir_rel: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     cover_rel: Mapped[str | None] = mapped_column(Text, nullable=True)
+    legacy_dir: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    legacy_short_key: Mapped[str | None] = mapped_column(
+        Text, nullable=True, unique=True
+    )
+    search_text: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default=text("''"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -73,6 +91,27 @@ class Model(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=text("now()"),
+    )
+
+    sources: Mapped[list[ModelSource]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
+    )
+    files: Mapped[list[ModelFile]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
+    )
+    images: Mapped[list[ModelImage]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
+    )
+    attachments: Mapped[list[ModelAttachment]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
+    )
+    comments: Mapped[list[Comment]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
     )
 
 
@@ -129,6 +168,8 @@ class ModelSource(Base):
         nullable=True,
     )
 
+    model: Mapped[Model] = relationship(back_populates="sources")
+
 
 class ModelFile(Base):
     """ORM model for ``model_files`` tracking archived 3MF, STL, and other files."""
@@ -178,6 +219,8 @@ class ModelFile(Base):
         server_default=text("now()"),
     )
 
+    model: Mapped[Model] = relationship(back_populates="files")
+
 
 class ModelImage(Base):
     """ORM model for ``model_images`` storing cover, design, summary, and instance images."""
@@ -220,6 +263,8 @@ class ModelImage(Base):
         default="",
     )
 
+    model: Mapped[Model] = relationship(back_populates="images")
+
 
 class ModelAttachment(Base):
     """ORM model for ``model_attachments`` (guides, BOMs, and supplementary files)."""
@@ -255,12 +300,22 @@ class ModelAttachment(Base):
         server_default=text("''"),
         default="",
     )
+
+    model: Mapped[Model] = relationship(back_populates="images")
     state: Mapped[str] = mapped_column(
         Text,
         nullable=False,
         server_default="present",
         default="present",
     )
+    origin: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default=text("'source'"),
+        default="source",
+    )
+
+    model: Mapped[Model] = relationship(back_populates="attachments")
 
 
 class Comment(Base):
@@ -309,3 +364,5 @@ class Comment(Base):
         default=False,
     )
     rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    model: Mapped[Model] = relationship(back_populates="comments")
