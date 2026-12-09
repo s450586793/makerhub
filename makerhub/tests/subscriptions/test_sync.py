@@ -216,22 +216,6 @@ def test_handler_sync_success_publishes_event(db_session, sub, monkeypatch):
     assert ev.payload == {"subscription_id": sub.id, "status": "synced"}
 
 
-def test_handler_import_follows_not_implemented(db_session):
-    job = enqueue(
-        db_session,
-        "sync_subscription",
-        target={"action": "import_follows", "site": "global"},
-        site="global",
-    )
-    ctx = JobContext(
-        session_factory=lambda: nullcontext(db_session),
-        gateway=object(),
-        settings=get_settings(),
-    )
-    with pytest.raises(NotImplementedError):
-        handlers.sync_subscription_job(ctx, job)
-
-
 def test_worker_registers_sync_subscription_handler():
     from makerhub.jobs.worker import HANDLER_MODULES, REGISTRY, load_handlers
 

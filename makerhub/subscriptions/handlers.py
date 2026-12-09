@@ -13,6 +13,7 @@ from makerhub.jobs.events import publish
 from makerhub.jobs.models import Job
 from makerhub.jobs.worker import JobContext, handler
 from makerhub.sites import get_site
+from makerhub.subscriptions.follows import import_follows
 from makerhub.subscriptions.models import Subscription
 from makerhub.subscriptions.service import apply_discovery, record_sync_error
 
@@ -23,7 +24,19 @@ def sync_subscription_job(ctx: JobContext, job: Job) -> dict[str, Any]:
     target = dict(job.target or {})
     action = target.get("action")
     if action == "import_follows":
-        raise NotImplementedError("import_follows is not implemented yet")
+        site = get_site(str(target["site"])).key
+        kinds = list(target.get("kinds") or ["authors", "favorites", "collections"])
+        ctx.progress(job.id, 10, "导入关注中")
+        with ctx.session_factory() as session:
+            result = import_follows(session, ctx.gateway, site, kinds)
+            payload = asdict(result)
+            publish(
+                session,
+                "subscriptions",
+                {"action": "import_follows", "site": site, **payload},
+                job_id=job.id,
+            )
+            return payload
     if action != "sync":
         raise ValueError(f"Unknown sync_subscription action: {action!r}")
 
