@@ -8,6 +8,9 @@ from typing import Any
 import pytest
 
 from makerhub.library.repository import SourceModel
+from makerhub.tests.subscriptions.conftest import make_model_source
+
+__all__ = ["make_model_source", "make_source_model"]
 
 
 @pytest.fixture

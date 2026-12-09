@@ -52,6 +52,7 @@ MAINTENANCE_INTERVAL_S = 30.0
 HANDLER_MODULES: tuple[str, ...] = (
     "makerhub.archive.handlers",
     "makerhub.subscriptions.handlers",
+    "makerhub.refresh.handlers",
 )
 
 
