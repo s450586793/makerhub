@@ -10,13 +10,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from urllib.parse import urlparse
+
 from makerhub.browser.client import CloakClient, CloakProfile, run_bridge
-from makerhub.browser.errors import NetworkError
+from makerhub.browser.errors import AuthExpired, NetworkError, ParseError, raise_for_response
 from makerhub.core.config import Settings, get_settings
 from makerhub.core.db import session_scope
+from makerhub.core.errors import MakerHubError
 from makerhub.core.logs import log_event
 from makerhub.core.settings_store import get_setting
-from makerhub.sites import SiteKey, SiteProfile, get_site, site_proxy
+from makerhub.sites import SiteKey, SiteProfile, get_site, same_origin_api_url, site_proxy
 
 _READY_CACHE_TTL_S = 1800.0
 _STOP_TIMEOUT_S = 15.0
@@ -30,6 +33,79 @@ class _ReadyProfile:
     profile_id: str
     desired: str | None
     at: float
+
+
+@dataclass
+class PageResult:
+    """Result of fetching an HTML page via the browser gateway."""
+
+    status: int
+    url: str
+    html: str
+
+
+@dataclass
+class SessionStatus:
+    """Authenticated session status and extracted user profile for a site."""
+
+    logged_in: bool
+    user_id: str | None
+    display_name: str | None
+
+
+class InvalidTargetUrl(MakerHubError):
+    """Raised when a target URL is not an allowed HTTPS URL for the site."""
+
+    code = "invalid_target_url"
+    message = "目标 URL 不在允许的站点域名范围内。"
+    http_status = 400
+
+
+def _extract_profile(payload: Any) -> dict[str, str]:
+    if not isinstance(payload, dict):
+        return {}
+    candidates: list[dict[str, Any]] = [payload]
+    for key in ("data", "result", "profile", "user", "account", "body"):
+        value = payload.get(key)
+        if isinstance(value, dict):
+            candidates.append(value)
+
+    best: dict[str, str] = {}
+    best_score = -1
+    for node in candidates:
+        uid = str(
+            node.get("uid") or node.get("userId") or node.get("id") or node.get("accountId") or ""
+        ).strip()
+        handle = (
+            str(node.get("handle") or node.get("userHandle") or node.get("username") or "")
+            .strip()
+            .lstrip("@")
+        )
+        name = str(node.get("name") or node.get("nickname") or node.get("displayName") or "").strip()
+        avatar = str(
+            node.get("avatar") or node.get("avatarUrl") or node.get("avatar_url") or ""
+        ).strip()
+        score = sum((4 if uid else 0, 4 if handle else 0, 2 if name else 0, 1 if avatar else 0))
+        if score > best_score:
+            best_score = score
+            best = {
+                "uid": uid,
+                "handle": handle,
+                "name": name,
+                "avatar_url": avatar,
+            }
+    return best
+
+
+def _is_allowed_target_url(site_profile: SiteProfile, url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    return any(host == d or host.endswith(f".{d}") for d in site_profile.allowed_domains)
 
 
 def _default_proxy_resolver(site: SiteKey) -> str | None:
@@ -204,6 +280,81 @@ class BrowserGateway:
             finally:
                 with self._state_lock:
                     self._last_used[site] = self._clock()
+
+    def fetch_page(
+        self,
+        site: SiteKey,
+        url: str,
+        *,
+        timeout: float | None = None,
+    ) -> PageResult:
+        """Fetch an HTTPS page within ``site``'s allowed domains and classify the response."""
+        site_profile = get_site(site)
+        if not _is_allowed_target_url(site_profile, url):
+            raise InvalidTargetUrl(detail={"site": site, "url": url})
+        result = self._bridge(
+            site,
+            "fetch",
+            request={"url": url, "method": "GET"},
+            timeout_s=timeout,
+        )
+        status = int(result.get("status_code") or 0)
+        headers = result.get("headers") or {}
+        text = str(result.get("text") or "")
+        final_url = str(result.get("url") or url)
+        html = raise_for_response(site, status, headers, text, expect="html")
+        return PageResult(status=status, url=final_url, html=html)
+
+    def fetch_api(
+        self,
+        site: SiteKey,
+        path: str,
+        *,
+        method: str = "GET",
+        json: Any = None,
+    ) -> Any:
+        """Call a same-origin site API path through the browser gateway and parse JSON."""
+        url = same_origin_api_url(get_site(site), path)
+        result = self._bridge(
+            site,
+            "fetch",
+            request={
+                "url": url,
+                "method": method.upper(),
+                "headers": {"accept": "application/json, text/plain, */*"},
+                "json": json,
+            },
+        )
+        status = int(result.get("status_code") or 0)
+        headers = result.get("headers") or {}
+        text = str(result.get("text") or "")
+        return raise_for_response(site, status, headers, text, expect="json")
+
+    def login_session_status(self, site: SiteKey) -> SessionStatus:
+        """Check whether ``site`` has an active login session and resolve profile identity."""
+        status_result = self._bridge(site, "session_status")
+        if not status_result.get("authenticated"):
+            return SessionStatus(logged_in=False, user_id=None, display_name=None)
+        try:
+            payload = self.fetch_api(site, get_site(site).auth_probe_paths[-1])
+        except AuthExpired:
+            return SessionStatus(logged_in=False, user_id=None, display_name=None)
+        except ParseError:
+            return SessionStatus(logged_in=True, user_id=None, display_name=None)
+        profile = _extract_profile(payload)
+        user_id = profile.get("uid") or None
+        display_name = profile.get("name") or profile.get("handle") or None
+        return SessionStatus(logged_in=True, user_id=user_id, display_name=display_name)
+
+    def open_login(self, site: SiteKey) -> None:
+        """Navigate the site's browser profile to its login page for manual sign-in."""
+        self._bridge(site, "open_login")
+
+    def viewer_url(self, site: SiteKey) -> str | None:
+        """Return the public CloakBrowser viewer URL, or ``None`` if unconfigured."""
+        del site
+        url = self._settings.cloakbrowser_public_url.strip().rstrip("/")
+        return url or None
 
     def stop_idle(self, idle_s: float = 1800) -> list[SiteKey]:
         """Stop profiles idle longer than ``idle_s`` seconds and clear their ready cache."""

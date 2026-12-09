@@ -111,3 +111,13 @@ def auth_client(client, admin_password):
     )
     assert r.status_code == 200
     return client
+
+
+@pytest.fixture
+def fake_gateway():
+    from makerhub.browser.fake import FakeGateway
+    from makerhub.browser.gateway import override_gateway
+
+    fake = FakeGateway()
+    with override_gateway(fake):
+        yield fake
