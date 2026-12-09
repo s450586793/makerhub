@@ -56,9 +56,12 @@ services:
       MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
       MAKERHUB_CLOAKBROWSER_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_IDLE_SECONDS:-1800}"
       MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS:-120}"
+      # 仅迁移期间需要，cleanup 后删除
+      MAKERHUB_V0_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
     volumes:
       - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
       - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
+      # 仅迁移期间需要，cleanup 后删除
       - ${MAKERHUB_V0_ARCHIVE_PATH:-./data/archive}:/app/data:ro
     depends_on:
       makerhub-postgres:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 import signal
+import sys
 import threading
 import time
 from typing import Iterator
@@ -111,12 +112,19 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("app", help="Run database migrations and start the web application")
     subparsers.add_parser("worker", help="Wait for schema readiness and run the worker")
     subparsers.add_parser("migrate-db", help="Ensure database exists and run Alembic migrations")
+    subparsers.add_parser("migrate", help="Run v0-to-v1 migration commands")
     subparsers.add_parser("healthcheck", help="Check database connectivity and schema head")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     """Parse CLI arguments and dispatch the selected MakerHub process subcommand."""
+    effective_argv = sys.argv[1:] if argv is None else argv
+    if effective_argv and effective_argv[0] == "migrate":
+        from makerhub.migration import cli
+
+        return cli.main(effective_argv[1:])
+
     args = _build_parser().parse_args(argv)
     handlers = {
         "app": _cmd_app,
