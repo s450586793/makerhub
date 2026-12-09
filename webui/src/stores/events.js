@@ -1,4 +1,10 @@
-export const EVENT_TOPICS = ["job.created", "job.updated", "job.progress"];
+export const EVENT_TOPICS = [
+  "job.created",
+  "job.updated",
+  "job.progress",
+  "gate.updated",
+  "verification.updated",
+];
 
 const subscribers = new Set();
 let source = null;

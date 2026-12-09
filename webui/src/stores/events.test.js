@@ -28,7 +28,13 @@ beforeEach(() => {
 describe("subscribeEvents", () => {
   it("多个订阅者共享一个 EventSource 并按前缀分发", async () => {
     const { subscribeEvents, EVENT_TOPICS } = await import("./events.js");
-    expect(EVENT_TOPICS).toEqual(["job.created", "job.updated", "job.progress"]);
+    expect(EVENT_TOPICS).toEqual([
+      "job.created",
+      "job.updated",
+      "job.progress",
+      "gate.updated",
+      "verification.updated",
+    ]);
 
     const a = vi.fn();
     const b = vi.fn();
