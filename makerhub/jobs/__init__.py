@@ -4,5 +4,16 @@ from __future__ import annotations
 
 from makerhub.jobs.models import Job, JobEvent, JobKind, JobState
 from makerhub.jobs.queue import cancel, enqueue, unblock
+from makerhub.jobs.retry import Decision, decide
 
-__all__ = ["JobKind", "JobState", "Job", "JobEvent", "enqueue", "cancel", "unblock"]
+__all__ = [
+    "Decision",
+    "Job",
+    "JobEvent",
+    "JobKind",
+    "JobState",
+    "cancel",
+    "decide",
+    "enqueue",
+    "unblock",
+]
