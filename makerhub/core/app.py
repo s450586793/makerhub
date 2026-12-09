@@ -27,7 +27,18 @@ from makerhub.core.redact import redact
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-ROUTER_MODULES: tuple[str, ...] = ()
+ROUTER_MODULES: tuple[str, ...] = ("makerhub.core.api",)
+
+PUBLIC_API_PATHS: frozenset[str] = frozenset(
+    {
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/me",
+        "/api/health/live",
+        "/api/public/health/ready",
+        "/api/public/makerhub/ping",
+    }
+)
 
 _health_router = APIRouter(tags=["health"])
 

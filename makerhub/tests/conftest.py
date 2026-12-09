@@ -83,6 +83,9 @@ def admin_password(db_session, test_settings):
         config_dir=test_settings.config_dir,
         env_password=ADMIN_PASSWORD,
     )
+    admin = db_session.query(users.User).filter_by(username="admin").one()
+    admin.password_hash = users.hash_password(ADMIN_PASSWORD)
+    db_session.flush()
     return ADMIN_PASSWORD
 
 
