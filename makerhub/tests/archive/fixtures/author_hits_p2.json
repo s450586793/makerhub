@@ -1,0 +1,11 @@
+{
+  "total": 25,
+  "hasNext": false,
+  "hits": [
+    {"id": 2416085, "title": "Model 21", "coverUrl": "https://cdn.example.test/m/21.jpg", "designCreator": {"uid": 9001, "handle": "maker"}},
+    {"id": 2416086, "title": "Model 22", "coverUrl": "https://cdn.example.test/m/22.jpg", "designCreator": {"uid": 9001, "handle": "maker"}},
+    {"id": 2416087, "title": "Model 23", "coverUrl": "https://cdn.example.test/m/23.jpg", "designCreator": {"uid": 9001, "handle": "maker"}},
+    {"id": 2416088, "title": "Model 24", "coverUrl": "https://cdn.example.test/m/24.jpg", "designCreator": {"uid": 9001, "handle": "maker"}},
+    {"id": 2416089, "title": "Model 25", "coverUrl": "https://cdn.example.test/m/25.jpg", "designCreator": {"uid": 9001, "handle": "maker"}}
+  ]
+}
