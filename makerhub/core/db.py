@@ -49,6 +49,7 @@ class Base(DeclarativeBase):
 MODEL_MODULES: tuple[str, ...] = (
     "makerhub.core.settings_store",
     "makerhub.core.logs",
+    "makerhub.core.users",
 )
 
 _engines: dict[str, Engine] = {}

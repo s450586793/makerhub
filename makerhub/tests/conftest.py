@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from makerhub.core import db
+from makerhub.core import db, users
 from makerhub.core.config import get_settings, override_settings
 
 
@@ -36,6 +36,11 @@ def migrated_db(pg_url):
     db.run_migrations(pg_url)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def fast_password_hashing(monkeypatch):
+    monkeypatch.setattr(users, "PBKDF2_ITERATIONS", 1000)
 
 
 @pytest.fixture(autouse=True)
