@@ -29,6 +29,7 @@ RUN pip install --no-cache-dir -r requirements-v1.txt \
     && mkdir -p /app/library /app/config
 
 COPY makerhub ./makerhub
+COPY scripts ./scripts
 COPY VERSION ./VERSION
 COPY docker/entrypoint-v1.sh ./docker/entrypoint-v1.sh
 COPY --from=webui-build /webui/dist ./webui/dist

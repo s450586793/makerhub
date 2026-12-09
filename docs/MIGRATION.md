@@ -13,15 +13,10 @@
 1. **v0 版本**：建议先确认当前旧版已处于 `v0.23.5`（旧版镜像 `ghcr.io/s450586793/makerhub:v0.23.5`）。
 2. **同一 PostgreSQL 实例**：v1 与 v0 共用同一个 PostgreSQL 服务（`makerhub-postgres`），旧库名为 `makerhub`，新库名为 `makerhub_v1`。
 3. **环境变量 `.env`**：确保 `.env` 中已配置 `MAKERHUB_POSTGRES_PASSWORD`（以及 v1 所需的 `MAKERHUB_CLOAKBROWSER_AUTH_TOKEN` 等变量）。
-4. **创建 `makerhub_v1` 数据库**：
-   - 在 `compose.v1.yaml` 中，`makerhub-postgres` 服务已配置 `POSTGRES_DB: makerhub_v1` 与 `POSTGRES_USER: makerhub`。
-   - 若复用已有 `postgres` 数据目录（其中已有 `makerhub` 库），PostgreSQL 容器首次启动不会再自动创建第二个库，需先在旧库所在的 `makerhub-postgres` 容器中手动建库：
-
-```bash
-docker exec -it makerhub-postgres psql -U makerhub -d makerhub -c "CREATE DATABASE makerhub_v1 OWNER makerhub;"
-```
-
-   - 若使用全新初始化的 `postgres` 数据目录，`POSTGRES_DB: makerhub_v1` 会在容器首次启动时自动创建该库。
+4. **创建 `makerhub_v1` 数据库与表结构**：
+   - `compose.v1.yaml` 中 `makerhub-postgres` 配置的 `POSTGRES_DB: makerhub_v1` 与 `POSTGRES_USER: makerhub` 仅在使用全新空 `postgres` 数据目录初始化时才会自动创建数据库；升级场景下通常复用已有 `postgres` 数据目录（其中已存在 `makerhub` 库），PostgreSQL 不会再次执行首次初始化脚本。
+   - 根据 v1 启动入口（`docker/entrypoint-v1.sh` 与 `makerhub/__main__.py`），`migrate-db` 子命令（以及 `makerhub-app` 启动时运行的 `app` 子命令）会自动调用 `ensure_database()` 连接 `postgres` 库检查并在缺失时创建 `makerhub_v1` 数据库，随后执行 Alembic `upgrade head` 创建全部 v1 表结构（包含 `migration_items`、`migration_files` 等表）。
+   - 因此无需手动使用 `psql` 建库，只需在步骤 3 执行正式 `migrate` 前运行一次 `migrate-db` 命令即可完成建库与建表。
 
 ## 空间估算
 
@@ -73,6 +68,9 @@ MAKERHUB_POSTGRES_PASSWORD=your_postgres_password
 docker compose -f compose.v1.yaml run --rm makerhub-worker python scripts/migrate_from_v0.py dry-run
 ```
 
+> [!NOTE]
+> `python -m makerhub migrate` 与 `python scripts/migrate_from_v0.py` 完全等价（例如 `python -m makerhub migrate dry-run`），下同。
+
 执行完成后，报告默认输出到 `${MAKERHUB_LIBRARY_PATH}/migration-report.json`。重点检查以下字段：
 
 - `failed`：扫描阶段即解析失败的条目（例如 `meta.json` 损坏或缺少关键字段），需提前排查或决定是否用 `--skip-item` 跳过。
@@ -93,11 +91,22 @@ docker compose stop makerhub-app makerhub-worker
 
 ## 步骤 3：正式迁移
 
-在 `compose.v1.yaml` 所在目录执行正式迁移：
+在 `compose.v1.yaml` 所在目录，先运行一次 `migrate-db` 初始化 v1 数据库与表结构（通过 `docker/entrypoint-v1.sh` 调用 `python -m makerhub migrate-db`，执行 `ensure_database()` + Alembic `upgrade head`），确保 `makerhub_v1` 库以及 `migration_items`、`migration_files` 等迁移记录表在 `migrate` 运行前已就绪：
+
+```bash
+docker compose -f compose.v1.yaml run --rm makerhub-worker migrate-db
+```
+
+> [!TIP]
+> 也可以改用 `docker compose -f compose.v1.yaml run --rm makerhub-app migrate-db`，效果相同。
+
+确认数据库与表结构初始化完成后，执行正式迁移：
 
 ```bash
 docker compose -f compose.v1.yaml run --rm makerhub-worker python scripts/migrate_from_v0.py migrate
 ```
+
+（也可使用等价命令 `docker compose -f compose.v1.yaml run --rm makerhub-worker python -m makerhub migrate migrate`。）
 
 - **断点续传**：迁移过程按条目记录状态到 v1 数据库；若中途因断电、Ctrl+C 或异常中断，直接重新执行同一条 `migrate` 命令即可从断点继续，已校验完成的条目不会重复复制。
 - **跳过异常条目**：若个别目录损坏且确认不需要迁移，可使用 `--skip-item <目录>`（支持重复传入多个）：
