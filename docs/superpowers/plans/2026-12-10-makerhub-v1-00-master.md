@@ -241,7 +241,7 @@ class SourceModel:      # 解析器输出 / 迁移输入的统一结构
 def upsert_source_model(session, src: SourceModel) -> Model: ...
 def add_file(session, model: Model, *, kind: str, rel_path: str, size: int, sha256: str,
              instance_id: str | None = None, state: str = "present") -> ModelFile: ...
-# 阶段 04 archive.pipeline 对外：discover_source(gateway, site, url, *, max_pages=50) / fetch_source_model(gateway, site, source_model_id)
+# 阶段 04/07 对外：makerhub/archive/discovery.py:discover_source(gateway, site, url, *, max_pages=50) / makerhub/refresh/handlers.py:fetch_source_model(gateway, site, source_model_id)
 # 阶段 06 library.catalog 对外：model_card(session, model) -> dict；webui 组件 ModelCard.vue(prop: model)
 ```
 

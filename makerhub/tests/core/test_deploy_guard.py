@@ -54,6 +54,27 @@ def test_passes_on_clean_v1_deployment(pg_engine, tmp_path, monkeypatch):
     assert assert_v1_deployment(library_dir=tmp_path, engine=pg_engine, in_container=True) is None
 
 
+def test_allows_missing_target_database(pg_engine, tmp_path, monkeypatch):
+    from psycopg import errors as pg_errors
+    from sqlalchemy.exc import OperationalError
+
+    class _MissingDbInspector:
+        def has_table(self, _name: str) -> bool:
+            orig = pg_errors.InvalidCatalogName('database "makerhub_v1" does not exist')
+            raise OperationalError("SELECT 1", {}, orig)
+
+    monkeypatch.setattr(deploy_guard, "inspect", lambda _engine: _MissingDbInspector())
+    assert assert_v1_deployment(library_dir=tmp_path, engine=pg_engine, in_container=False) is None
+
+    class _OtherErrorInspector:
+        def has_table(self, _name: str) -> bool:
+            raise OperationalError("SELECT 1", {}, RuntimeError("connection refused"))
+
+    monkeypatch.setattr(deploy_guard, "inspect", lambda _engine: _OtherErrorInspector())
+    with pytest.raises(OperationalError):
+        assert_v1_deployment(library_dir=tmp_path, engine=pg_engine, in_container=False)
+
+
 def test_cli_check_deploy_exits_2_on_mismatch(monkeypatch, capsys):
     from makerhub import __main__ as cli
 

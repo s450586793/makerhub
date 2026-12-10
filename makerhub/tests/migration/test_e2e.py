@@ -24,11 +24,19 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class Health(BaseHTTPRequestHandler):
-    """Minimal HTTP handler serving ``/api/health`` for cleanup checks."""
+    """Minimal HTTP handler serving ``/api/public/health/ready`` for cleanup checks."""
 
     def do_GET(self) -> None:
-        self.send_response(200 if self.path == "/api/health" else 404)
-        self.end_headers()
+        if self.path == "/api/public/health/ready":
+            body = json.dumps({"ready": True}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.end_headers()
 
     def log_message(self, *args: object) -> None:
         pass

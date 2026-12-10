@@ -19,9 +19,11 @@ from makerhub.archive.quota import quota_status
 from makerhub.archive.service import enqueue_archive
 from makerhub.core import auth
 from makerhub.core.db import get_session
+from makerhub.core.errors import MakerHubError
 from makerhub.core.logs import log_event
 from makerhub.core.redact import redact
 from makerhub.sites import SiteKey, all_sites, get_site
+from makerhub.subscriptions.service import SubscriptionDuplicate, create_subscription
 
 router = APIRouter(prefix="/api", tags=["archive"])
 
@@ -61,8 +63,23 @@ def post_archive(
     )
     payload: dict[str, Any] = asdict(result)
     if body.create_subscription:
-        payload["subscription_created"] = False
-        payload["subscription_error"] = "subscriptions_unavailable"
+        try:
+            sub = create_subscription(
+                session,
+                url=body.url,
+                name=body.subscription_name,
+            )
+            payload["subscription_created"] = True
+            payload["subscription_id"] = sub.id
+        except SubscriptionDuplicate as exc:
+            payload["subscription_created"] = False
+            payload["subscription_error"] = exc.code
+            existing_id = exc.detail.get("existing_id") if isinstance(exc.detail, dict) else None
+            if existing_id is not None:
+                payload["subscription_id"] = existing_id
+        except MakerHubError as exc:
+            payload["subscription_created"] = False
+            payload["subscription_error"] = exc.code
     return payload
 
 

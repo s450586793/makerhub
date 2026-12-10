@@ -2,7 +2,7 @@
   <section class="home-page">
     <PageToolbar title="首页" />
     <AttentionPanel />
-    <div class="surface empty-state">
+    <div v-if="items.length === 0 && !error" class="surface empty-state">
       <p>暂无待处理事项</p>
     </div>
   </section>
@@ -11,6 +11,9 @@
 <script setup>
 import PageToolbar from "../components/PageToolbar.vue";
 import AttentionPanel from "../components/verification/AttentionPanel.vue";
+import { useAttention } from "../stores/attention.js";
+
+const { items, error } = useAttention();
 </script>
 
 <style scoped>

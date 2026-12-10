@@ -1,8 +1,25 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ref } from "vue";
 import { mount } from "@vue/test-utils";
 import HomePage from "./HomePage.vue";
 
+const mockItems = ref([]);
+const mockError = ref("");
+
+vi.mock("../stores/attention.js", () => ({
+  useAttention: () => ({
+    items: mockItems,
+    error: mockError,
+    refresh: vi.fn(),
+  }),
+}));
+
 describe("HomePage", () => {
+  beforeEach(() => {
+    mockItems.value = [];
+    mockError.value = "";
+  });
+
   it("home page shows attention panel first", () => {
     const w = mount(HomePage, {
       global: {
@@ -32,5 +49,28 @@ describe("HomePage", () => {
     expect(toolbarIdx).toBeGreaterThanOrEqual(0);
     expect(attentionIdx).toBeGreaterThan(toolbarIdx);
     expect(emptyIdx).toBeGreaterThan(attentionIdx);
+  });
+
+  it("hides empty state when attention items or error exist", async () => {
+    const w = mount(HomePage, {
+      global: {
+        stubs: {
+          AttentionPanel: {
+            name: "AttentionPanel",
+            template: "<section data-test='attention'/>",
+          },
+        },
+      },
+    });
+    expect(w.find(".empty-state").exists()).toBe(true);
+
+    mockItems.value = [{ key: "k1", card: "info", site_label: "CN", state: "rechecking" }];
+    await w.vm.$nextTick();
+    expect(w.find(".empty-state").exists()).toBe(false);
+
+    mockItems.value = [];
+    mockError.value = "请求失败";
+    await w.vm.$nextTick();
+    expect(w.find(".empty-state").exists()).toBe(false);
   });
 });

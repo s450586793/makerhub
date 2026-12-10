@@ -43,6 +43,7 @@ def test_redacts_strings():
         "GET https://cdn.example.com/a.3mf?*** done"
     )
     assert redact("token mht_abcdefghijklmnopqrstuvwx used") == "token mht_*** used"
+    assert redact("token mhi_abcdef123456 used") == "token mhi_*** used"
     assert redact("from 8.8.8.8 and 192.168.1.5") == "from [public-ip] and 192.168.1.5"
     assert redact("bad ip 999.1.1.1 stays") == "bad ip 999.1.1.1 stays"
 

@@ -157,11 +157,25 @@ def test_same_database_and_no_migration_block(
 
 def test_check_v1_health(monkeypatch):
     def ok_get(url, *, timeout):
-        assert url == "http://v1.test/api/health"
-        return httpx.Response(200)
+        assert url == "http://v1.test/api/public/health/ready"
+        return httpx.Response(200, json={"ready": True})
 
     monkeypatch.setattr(httpx, "get", ok_get)
     assert check_v1_health("http://v1.test/") is None
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, *, timeout: httpx.Response(200, json={"ready": False}),
+    )
+    assert check_v1_health("http://v1.test") == "v1_unhealthy:not_ready"
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, *, timeout: httpx.Response(200, content=b"not-json"),
+    )
+    assert check_v1_health("http://v1.test").startswith("v1_unhealthy:")
 
     monkeypatch.setattr(httpx, "get", lambda url, *, timeout: httpx.Response(503))
     assert check_v1_health("http://v1.test") == "v1_unhealthy:503"

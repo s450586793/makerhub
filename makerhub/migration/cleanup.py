@@ -65,14 +65,20 @@ class CleanupPlan:
 
 
 def check_v1_health(v1_url: str, *, timeout: float = 5.0) -> str | None:
-    """Probe the v1 ``/api/health`` endpoint; return ``None`` if healthy or a blocker string."""
-    url = f"{v1_url.rstrip('/')}/api/health"
+    """Probe the v1 ``/api/public/health/ready`` endpoint; return ``None`` if healthy or a blocker string."""
+    url = f"{v1_url.rstrip('/')}/api/public/health/ready"
     try:
         resp = httpx.get(url, timeout=timeout)
     except Exception as exc:  # noqa: BLE001
         return f"v1_unhealthy:{type(exc).__name__}"
     if resp.status_code != 200:
         return f"v1_unhealthy:{resp.status_code}"
+    try:
+        data = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        return f"v1_unhealthy:{type(exc).__name__}"
+    if not isinstance(data, dict) or data.get("ready") is not True:
+        return "v1_unhealthy:not_ready"
     return None
 
 

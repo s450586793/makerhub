@@ -28,7 +28,7 @@ _BEARER_RE = re.compile(r"\bBearer[ \t]+[^\s\"',;]+", re.IGNORECASE)
 _COOKIE_HEADER_RE = re.compile(r"(?i)\b((?:Set-)?Cookie:)[ \t]*[^\r\n]*")
 _URL_USERINFO_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@:]+:[^\s/@]*)@")
 _HTTP_QUERY_RE = re.compile(r"(https?://[^\s?#\"'<>]+)\?[^\s\"'<>]*", re.IGNORECASE)
-_MHT_TOKEN_RE = re.compile(r"\bmht_[A-Za-z0-9_-]{16,}")
+_TOKEN_PREFIX_RE = re.compile(r"\b(mht|mhi)_[A-Za-z0-9_-]{6,}")
 _IPV4_CANDIDATE_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
@@ -61,7 +61,7 @@ def _redact_str(text: str) -> str:
     out = _COOKIE_HEADER_RE.sub(r"\1 ***", out)
     out = _URL_USERINFO_RE.sub(r"\1***@", out)
     out = _HTTP_QUERY_RE.sub(r"\1?***", out)
-    out = _MHT_TOKEN_RE.sub("mht_***", out)
+    out = _TOKEN_PREFIX_RE.sub(r"\1_***", out)
     out = _IPV4_CANDIDATE_RE.sub(_replace_public_ipv4, out)
     return out
 

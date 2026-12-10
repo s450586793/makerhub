@@ -67,8 +67,8 @@ def test_post_archive_requires_permission(client, api_token_factory):
     assert resp.json()["error"]["code"] == "permission_denied"
 
 
-def test_post_archive_create_subscription_is_explicit(auth_client):
-    resp = auth_client.post(
+def test_post_archive_create_subscription(auth_client):
+    first = auth_client.post(
         "/api/archive",
         json={
             "url": "https://makerworld.com.cn/zh/@maker/upload",
@@ -76,7 +76,37 @@ def test_post_archive_create_subscription_is_explicit(auth_client):
             "subscription_name": "Maker Uploads",
         },
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["subscription_created"] is False
-    assert body["subscription_error"] == "subscriptions_unavailable"
+    assert first.status_code == 200
+    body = first.json()
+    assert body["accepted"] is True
+    assert body["subscription_created"] is True
+    assert isinstance(body["subscription_id"], int)
+    assert "subscription_error" not in body
+
+    dup = auth_client.post(
+        "/api/archive",
+        json={
+            "url": "https://makerworld.com.cn/zh/@maker/upload",
+            "create_subscription": True,
+            "subscription_name": "Maker Uploads",
+        },
+    )
+    assert dup.status_code == 200
+    dup_body = dup.json()
+    assert dup_body["accepted"] is True
+    assert dup_body["subscription_created"] is False
+    assert dup_body["subscription_error"] == "subscription_duplicate"
+    assert dup_body["subscription_id"] == body["subscription_id"]
+
+    unsupported = auth_client.post(
+        "/api/archive",
+        json={
+            "url": "https://makerworld.com.cn/zh/models/2416065",
+            "create_subscription": True,
+        },
+    )
+    assert unsupported.status_code == 200
+    unsup_body = unsupported.json()
+    assert unsup_body["accepted"] is True
+    assert unsup_body["subscription_created"] is False
+    assert unsup_body["subscription_error"] == "subscription_url_unsupported"
