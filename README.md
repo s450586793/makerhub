@@ -14,7 +14,7 @@
   <a href="https://github.com/s450586793/makerhub/pkgs/container/makerhub"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-makerhub-2496ED?logo=docker&logoColor=white"></a>
 </p>
 
-> 当前版本：`v0.23.5`
+> 当前版本：`v1.0.0`
 >
 > MakerHub 基于 [mw_archive_py](https://github.com/sonicmingit/mw_archive_py) 的抓取思路二次重构而来，感谢原作者 [sonicmingit](https://github.com/sonicmingit) 的开源分享。
 
@@ -28,7 +28,8 @@ MakerHub 把 MakerWorld 模型、图片、附件、评论、打印配置和 `3MF
 - **本地导入**：接收 `3MF`、`STL`、`STEP`、`OBJ`、压缩包和附件，自动整理与去重。
 - **浏览器会话复用**：国内站和国际站使用独立 CloakBrowser profile，人工登录后由后台持续复用。
 - **任务与诊断**：显示归档、刷新、整理和缺失 `3MF` 状态，并保留脱敏业务日志。
-- **自托管更新**：支持 GHCR 镜像手动更新；可信内网可显式启用网页一键更新。
+- **类型化失败原因**：归档、订阅、源端刷新与本地整理采用数据库任务队列，失败原因按代理、网络、登录过期、需要验证、源端已删除、限流分类展示。
+- **内嵌验证卡片**：站点需要验证时，首页「需要你处理」与任务页直接显示 MW 官方验证卡片或 CloakBrowser 窗口，完成后自动复测并恢复队列。
 
 ## 架构
 
@@ -36,12 +37,12 @@ MakerHub 把 MakerWorld 模型、图片、附件、评论、打印配置和 `3MF
 
 | 服务 | 职责 |
 | --- | --- |
-| `makerhub-app` | FastAPI API、Vue 页面、鉴权和轻量请求 |
+| `makerhub-app` | FastAPI API、Web UI 页面、鉴权和轻量请求 |
 | `makerhub-worker` | 归档队列、订阅、来源刷新、本地整理和索引重建 |
-| `makerhub-postgres` | 配置、任务状态、业务日志和模型卡片索引 |
+| `makerhub-postgres` | 配置、任务队列、模型库与业务日志（唯一数据源） |
 | `makerhub-cloakbrowser` | MakerWorld 浏览器 profile、Cookie 和控制面抓取 |
 
-Postgres 保存结构化状态；文件系统保存模型本体、图片、附件、导入文件和历史 `meta.json`。MakerHub 页面、列表、评论及 `3MF` 授权请求统一复用 CloakBrowser profile，已经取得签名地址的静态文件仍由普通下载器保存。
+Postgres 作为唯一数据源保存配置、任务队列、模型库与业务日志；数据根目录 `/app/library` 按 `makerworld/<site>/<id>/`、`local/<uuid>/` 与 `inbox/` 组织模型本体、图片、附件和本地导入文件（不再依赖运行期状态文件）。MakerHub 页面、列表、评论及 `3MF` 授权请求统一复用 CloakBrowser profile，已经取得签名地址的静态文件仍由普通下载器保存。
 
 ## 快速安装
 
@@ -61,30 +62,23 @@ services:
   makerhub-app:
     image: ghcr.io/s450586793/makerhub:latest
     container_name: makerhub-app
+    command: ["app"]
     init: true
     ports:
       - "9042:8000"
     environment:
       TZ: Asia/Shanghai
-      MAKERHUB_ENTRYPOINT: app
       MAKERHUB_PROCESS_ROLE: app
-      MAKERHUB_BACKGROUND_TASKS: "false"
-      MAKERHUB_WORKER_CONTAINER_NAME: makerhub-worker
-      MAKERHUB_WEB_WORKERS: "1"
       MAKERHUB_WORKER_CONCURRENCY: "4"
-      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
+      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub_v1
       MAKERHUB_CLOAKBROWSER_URL: http://cloakbrowser:8080
       MAKERHUB_CLOAKBROWSER_AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
       MAKERHUB_CLOAKBROWSER_PUBLIC_URL: ${MAKERHUB_CLOAKBROWSER_PUBLIC_URL:-}
       MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
-      MAKERHUB_AUTO_VERIFY_3MF: "${MAKERHUB_AUTO_VERIFY_3MF:-true}"
-      MAKERHUB_AUTO_VERIFY_CHALLENGES: "${MAKERHUB_AUTO_VERIFY_CHALLENGES:-true}"
       MAKERHUB_TRUSTED_PROXIES: ${MAKERHUB_TRUSTED_PROXIES:-}
     volumes:
-      - ${MAKERHUB_CONFIG_PATH:-./data/config}:/app/config
-      - ${MAKERHUB_ARCHIVE_PATH:-./data/archive}:/app/data
-      # 高风险可选：只有明确需要网页一键更新时再挂载 Docker socket。
-      # - /var/run/docker.sock:/var/run/docker.sock
+      - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
+      - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
     depends_on:
       makerhub-postgres:
         condition: service_healthy
@@ -103,36 +97,33 @@ services:
   makerhub-worker:
     image: ghcr.io/s450586793/makerhub:latest
     container_name: makerhub-worker
+    command: ["worker"]
     init: true
     environment:
       TZ: Asia/Shanghai
-      MAKERHUB_ENTRYPOINT: worker
       MAKERHUB_PROCESS_ROLE: worker
-      MAKERHUB_BACKGROUND_TASKS: "true"
       MAKERHUB_WORKER_CONCURRENCY: "4"
-      MAKERHUB_HEAVY_JOB_NICE: "10"
-      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
+      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub_v1
       MAKERHUB_CLOAKBROWSER_URL: http://cloakbrowser:8080
       MAKERHUB_CLOAKBROWSER_AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
       MAKERHUB_CLOAKBROWSER_PUBLIC_URL: ${MAKERHUB_CLOAKBROWSER_PUBLIC_URL:-}
       MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
-      MAKERHUB_AUTO_VERIFY_3MF: "${MAKERHUB_AUTO_VERIFY_3MF:-true}"
-      MAKERHUB_AUTO_VERIFY_CHALLENGES: "${MAKERHUB_AUTO_VERIFY_CHALLENGES:-true}"
       MAKERHUB_CLOAKBROWSER_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_IDLE_SECONDS:-1800}"
       MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS:-120}"
-      MAKERHUB_WORKER_RECYCLE_RSS_MIB: "${MAKERHUB_WORKER_RECYCLE_RSS_MIB:-2048}"
-      MAKERHUB_WORKER_HARD_RECYCLE_RSS_MIB: "${MAKERHUB_WORKER_HARD_RECYCLE_RSS_MIB:-4096}"
-      MAKERHUB_ORGANIZER_RECYCLE_RSS_MIB: "${MAKERHUB_ORGANIZER_RECYCLE_RSS_MIB:-768}"
+      # 仅迁移期间需要，cleanup 后删除
+      MAKERHUB_V0_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
     volumes:
-      - ${MAKERHUB_CONFIG_PATH:-./data/config}:/app/config
-      - ${MAKERHUB_ARCHIVE_PATH:-./data/archive}:/app/data
+      - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
+      - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
+      # 仅迁移期间需要，cleanup 后删除
+      - ${MAKERHUB_V0_ARCHIVE_PATH:-./data/archive}:/app/data:ro
     depends_on:
       makerhub-postgres:
         condition: service_healthy
       cloakbrowser:
         condition: service_started
     healthcheck:
-      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      test: ["CMD", "python", "-m", "makerhub", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -146,7 +137,7 @@ services:
     container_name: makerhub-postgres
     environment:
       TZ: Asia/Shanghai
-      POSTGRES_DB: makerhub
+      POSTGRES_DB: makerhub_v1
       POSTGRES_USER: makerhub
       POSTGRES_PASSWORD: ${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}
     volumes:
@@ -213,9 +204,9 @@ MAKERHUB_CLOAKBROWSER_AUTH_TOKEN=
 
 ```text
 data/
-├── archive/        # 模型、图片、附件和本地导入入口
+├── library/        # 模型、图片、附件和本地导入入口（/app/library）
 ├── cloakbrowser/   # 浏览器 profile 与会话
-├── config/         # 兼容配置、暂存和备份
+├── config-v1/      # 兼容配置、暂存和备份
 └── postgres/       # PostgreSQL 数据
 ```
 
@@ -254,16 +245,16 @@ MAKERHUB_CLOAKBROWSER_PUBLIC_URL=http://192.168.1.20:9050
 
 ## DSM 路径示例
 
-现有 DSM 实例不需要移动数据，只需在 `.env` 中覆盖宿主机路径：
+新部署或已完成迁移的 DSM 实例只需在 `.env` 中覆盖宿主机路径：
 
 ```env
-MAKERHUB_CONFIG_PATH=/volume4/docker/docker/makerhub
-MAKERHUB_ARCHIVE_PATH=/volume2/entertainment/3D打印/makerhub
+MAKERHUB_CONFIG_PATH=/volume4/docker/docker/makerhub/config-v1
+MAKERHUB_LIBRARY_PATH=/volume2/entertainment/3D打印/makerhub-v1
 MAKERHUB_POSTGRES_DATA_PATH=/volume4/docker/docker/makerhub/postgres
 MAKERHUB_CLOAKBROWSER_DATA_PATH=/volume4/docker/docker/makerhub/cloakbrowser
 ```
 
-App 和 Worker 始终共享 `MAKERHUB_CONFIG_PATH` 与 `MAKERHUB_ARCHIVE_PATH`。不要让两个容器指向不同目录。
+App 和 Worker 始终共享 `MAKERHUB_CONFIG_PATH` 与 `MAKERHUB_LIBRARY_PATH`。不要让两个容器指向不同目录。
 
 ## 常用配置
 
@@ -271,26 +262,21 @@ App 和 Worker 始终共享 `MAKERHUB_CONFIG_PATH` 与 `MAKERHUB_ARCHIVE_PATH`�
 
 | 变量 | Compose 默认值 | 说明 |
 | --- | --- | --- |
-| `MAKERHUB_CONFIG_PATH` | `./data/config` | 配置、状态与备份目录 |
-| `MAKERHUB_ARCHIVE_PATH` | `./data/archive` | 模型、图片、附件和导入目录 |
+| `MAKERHUB_CONFIG_PATH` | `./data/config-v1` | 配置、状态与备份目录 |
+| `MAKERHUB_LIBRARY_PATH` | `./data/library` | 数据根挂载（`/app/library`，含 `makerworld/`、`local/`、`inbox/`） |
 | `MAKERHUB_POSTGRES_DATA_PATH` | `./data/postgres` | PostgreSQL 数据目录 |
 | `MAKERHUB_CLOAKBROWSER_DATA_PATH` | `./data/cloakbrowser` | 浏览器 profile 与会话目录 |
 | `MAKERHUB_CLOAKBROWSER_BIND_ADDRESS` | `127.0.0.1` | Manager 宿主机监听地址 |
 | `MAKERHUB_CLOAKBROWSER_PUBLIC_URL` | 空 | 用户浏览器能够访问的 Manager 地址 |
-| `MAKERHUB_AUTO_VERIFY_3MF` | `true` | 自动处理已支持的 3MF 图形验证；设为 `false` 关闭 |
-| `MAKERHUB_AUTO_VERIFY_CHALLENGES` | `true` | 自动处理页面前置 Cloudflare 验证；设为 `false` 关闭 |
-| `MAKERHUB_WORKER_RECYCLE_RSS_MIB` | `2048` | Worker 在安全任务间隙主动重启的 RSS 阈值（MiB） |
-| `MAKERHUB_WORKER_HARD_RECYCLE_RSS_MIB` | `4096` | Worker 可恢复重启的 RSS 硬上限（MiB） |
-| `MAKERHUB_ORGANIZER_RECYCLE_RSS_MIB` | `768` | 本地整理 daemon 的独立回收阈值（MiB） |
+| `MAKERHUB_CLOAKBROWSER_IDLE_SECONDS` | `1800` | CloakBrowser 人工操作空闲回收秒数（`0` 可禁用） |
+| `MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS` | `120` | CloakBrowser 后台抓取空闲回收秒数（`0` 可禁用） |
 | `MAKERHUB_TRUSTED_PROXIES` | 空 | 允许提供转发头的受控代理地址 |
 
-不要把 `MAKERHUB_TRUSTED_PROXIES` 设置为 `*`、`0.0.0.0/0` 或公网网段。默认不信任 `X-Forwarded-*` 请求头。
-
-页面和 API 抓取复用对应站点的同一浏览器 profile、代理与任务页面，通过页面原生 `fetch` 请求数据。Cloudflare 验证先等待原生通过，再有限尝试可见 Turnstile 复选框；3MF 保留已支持的 GeeTest 图标点选、按序点选和滑块处理。每次操作共享 50 秒验证预算，每个可见验证最多尝试 2 次；通过后 GET 最多恢复一次，不重复点击 Download。未知题型或验证失败仍需在指纹浏览器中人工完成，不保证通用图形验证码自动通过。
-
-已有 `.env` 中显式设置的 `false` 会继续生效。需要开启时改为 `true`，同步 Compose 后重建 App 和 Worker；两个开关可以分别关闭。
+不要把 `MAKERHUB_TRUSTED_PROXIES` 设置为 `*`、`0.0.0.0/0` 或公网网段。默认不信任 `X-Forwarded-*` 请求头。国内站与国际站代理统一在设置页配置，留空即显式直连。
 
 ## 更新
+
+> **重要提示**：`v0.x` 实例不能直接 `docker compose pull` 升级，必须先按 [docs/MIGRATION.md](docs/MIGRATION.md) 完成迁移（否则 v1 检测到旧库或未挂载 `/app/library` 时会拒绝启动）。
 
 ### 手动更新
 
@@ -306,61 +292,40 @@ docker compose ps
 curl -fsS http://127.0.0.1:9042/api/public/health/ready
 ```
 
-### 网页一键更新
+### 可选：Watchtower
 
-默认 Compose 不挂载 Docker socket，因此 MakerHub 默认不能控制宿主机 Docker。只有在可信内网明确需要网页更新时，才取消 `makerhub-app` 下这行注释：
-
-```yaml
-# - /var/run/docker.sock:/var/run/docker.sock
-```
-
-网页更新会把 App 和 Worker 作为同一发布组处理，完成 HTTP readiness 与 Worker 心跳校验后再提交；失败时整组回滚。Docker socket 等同于宿主机高权限，不应在不可信环境中开放。
+如需自动拉取镜像更新，可自行部署 Watchtower 监控 `makerhub-app` 与 `makerhub-worker` 容器，确保两者使用同一发布组镜像同步重启。
 
 ## 从 v0.x 升级
 
 如果你正在运行 MakerHub `v0.23.5`（含 NAS 上已有大量模型归档），升级到 v1 请使用只读复制迁移工具，完整步骤见 [docs/MIGRATION.md](docs/MIGRATION.md)：
 
 1. **升级前准备**：保持同一 PostgreSQL 实例并确保 `makerhub_v1` 库已就绪，为新数据根目录 `MAKERHUB_LIBRARY_PATH` 预留「源大小 + 10%」磁盘空间。
-2. **在线 `dry-run`**：在 v0 正常运行期间执行 `python scripts/migrate_from_v0.py dry-run`，检查生成的 `migration-report.json`。
+2. **在线 `--dry-run`**：在 v0 正常运行期间执行 `python scripts/migrate_from_v0.py dry-run`（即 `--dry-run` 预检），检查生成的 `migration-report.json`。
 3. **停服与迁移**：停止 v0 的 App 与 Worker 后执行 `python scripts/migrate_from_v0.py migrate`（支持断点续传与 `--skip-item`）。
-4. **启动验收与清理**：启动 `compose.yaml` 并完成功能验收；确认无误后再以读写挂载执行 `cleanup --confirm` 清理旧目录与旧库（清理前随时可回退至 `v0.23.5`）。
-
-## 从旧版迁移
-
-旧单容器或旧 App / Web 双容器需要先停止，释放 `9042` 端口：
-
-```bash
-docker rm -f makerhub
-docker rm -f makerhub-api makerhub-web
-docker compose up -d --remove-orphans
-```
-
-如果设置页提示“需改 Compose”，说明当前部署缺少 Postgres、数据库连接或仍使用旧的分散挂载。首次迁移必须手动替换 `compose.yaml`；旧镜像不能依靠网页更新自动补齐新服务。
-
-历史模型目录可以直接配置为 `MAKERHUB_ARCHIVE_PATH`，无需移动。首次接入 Postgres 后，Worker 会在后台建立模型卡片索引。
+4. **启动验收与清理**：启动 `compose.yaml` 并完成功能验收；确认无误后再以读写挂载执行 `cleanup --confirm` 清理旧目录与旧库（`cleanup` 前随时可回退到 `v0.23.5`）。
 
 ## 本地开发
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-npm --prefix frontend install
-npm --prefix frontend run build
-uvicorn app.main:app --reload
+python3.12 -m venv .venv-v1
+.venv-v1/bin/pip install -r requirements-dev.txt
+npm --prefix webui install
+npm --prefix webui run build
+.venv-v1/bin/python -m makerhub app
 ```
 
 后端测试：
 
 ```bash
-.venv/bin/python -m pytest -q
+.venv-v1/bin/pytest makerhub -q
 ```
 
 前端测试与构建：
 
 ```bash
-npm --prefix frontend test
-npm --prefix frontend run build
+npm --prefix webui test
+npm --prefix webui run build
 ```
 
 ## iOS 快捷指令
@@ -380,6 +345,12 @@ npm --prefix frontend run build
 
 ## 更新记录
 
+### 2026-12-10 · v1.0.0
+
+- 不兼容升级：后端、前端、数据库结构与目录规范全部重写，需按 [docs/MIGRATION.md](docs/MIGRATION.md) 执行一次性迁移；v1 检测到旧库或未挂载 `/app/library` 时会拒绝启动。
+- 任务队列与状态展示重构：失败原因按代理、网络、登录过期、需要验证、源端已删除、限流分类显示；需要验证时直接内嵌 MW 官方验证卡片或 CloakBrowser 窗口，完成后自动复测。
+- 代理与更新方式调整：国内站与国际站代理统一在设置页配置（留空即直连）；更新统一使用 `docker compose`（可选 Watchtower）。
+
 ### 2026-11-23 · v0.23.5
 
 - 修复待重新下载列表的标题挤压、窄屏按钮重叠和错误空状态提示，兼容深浅主题。
@@ -390,13 +361,13 @@ npm --prefix frontend run build
 - 提供源页面兑换入口，兑换后可手动补下载；不会自动消耗积分。
 - 待重新下载的所有记录均可直接打开官网源页面，查看具体情况。
 
+<details>
+<summary>历史版本</summary>
+
 ### 2026-11-22 · v0.23.3
 
 - MW 图形验证去掉重复外框，直接显示原生验证码面板，手机完整显示，保留异常重试。
 - 模型卡片上下显示采集时间和发布时间，窄卡片自动换行，兼容深浅色主题；未记录及本地模型发布时间显示“—”。
-
-<details>
-<summary>历史版本</summary>
 
 ### 2026-11-19 · v0.23.2
 
@@ -769,7 +740,7 @@ npm --prefix frontend run build
 
 ### 2026-08-07 · v0.16.0
 
-- 新增可选的 3MF 自动验证：国内站尝试图标点击和滑块，国际站 Turnstile 等待浏览器原生响应后最多点击一个可见复选框；`MAKERHUB_AUTO_VERIFY_3MF` 默认关闭。
+- 新增可选的 3MF 自动验证：国内站尝试图标点击和滑块，国际站 Turnstile 等待浏览器原生响应后最多点击一个可见复选框；默认关闭。
 - 单个挑战最多 2 次，只有挑战内容变化后才会再次尝试；每个归档任务只点击一次 3MF 授权，未完成时保留人工回退。
 - 容器包含 OpenCV 本地视觉依赖，带来一定镜像体积代价，但不上传或持久化验证图片、令牌和登录信息。
 

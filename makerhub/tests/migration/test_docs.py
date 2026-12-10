@@ -52,4 +52,4 @@ def test_readme_upgrade_section() -> None:
     sec = text[text.index("## 从 v0.x 升级") :]
     sec = sec[: sec.index("\n## ", 5)]
     assert "docs/MIGRATION.md" in sec and "dry-run" in sec and "cleanup" in sec
-    assert text.index("## 从 v0.x 升级") < text.index("## 从旧版迁移")
+    assert "## 从旧版迁移" not in text
