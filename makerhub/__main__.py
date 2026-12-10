@@ -1,4 +1,4 @@
-"""Process entrypoint for ``python -m makerhub {app|worker|migrate-db|healthcheck}``."""
+"""Process entrypoint for ``python -m makerhub {app|worker|migrate-db|healthcheck|check-deploy}``."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import uvicorn
 from makerhub.core.app import uvicorn_options
 from makerhub.core.config import get_settings
 from makerhub.core.db import ensure_database, get_engine, run_migrations, schema_is_current
+from makerhub.core.deploy_guard import DeploymentMismatch, assert_v1_deployment
 from makerhub.jobs.worker import run_worker
 from makerhub.refresh.service import run_refresh_tick
 from makerhub.subscriptions.scheduler import run_due_subscriptions, start_scheduler
@@ -106,6 +107,15 @@ def _cmd_healthcheck() -> int:
         return 1
 
 
+def _cmd_check_deploy() -> int:
+    try:
+        assert_v1_deployment(library_dir=get_settings().library_dir, engine=get_engine())
+    except DeploymentMismatch as exc:
+        print(f"{exc.code}: {exc.message}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="makerhub")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -114,6 +124,7 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("migrate-db", help="Ensure database exists and run Alembic migrations")
     subparsers.add_parser("migrate", help="Run v0-to-v1 migration commands")
     subparsers.add_parser("healthcheck", help="Check database connectivity and schema head")
+    subparsers.add_parser("check-deploy", help="Verify database and library mount match v1 deployment")
     return parser
 
 
@@ -131,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         "worker": _cmd_worker,
         "migrate-db": _cmd_migrate_db,
         "healthcheck": _cmd_healthcheck,
+        "check-deploy": _cmd_check_deploy,
     }
     return handlers[args.command]()
 

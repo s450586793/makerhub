@@ -71,15 +71,15 @@ def test_entrypoint_passthrough_and_dispatch(tmp_path):
 
     res_default = subprocess.run(["sh", str(script)], capture_output=True, text=True, env=env)
     assert res_default.returncode == 0
-    assert res_default.stdout.strip() == "app|-m makerhub app"
+    assert res_default.stdout.strip() == "app|-m makerhub check-deploy\napp|-m makerhub app"
 
     res_worker = subprocess.run(["sh", str(script), "worker"], capture_output=True, text=True, env=env)
     assert res_worker.returncode == 0
-    assert res_worker.stdout.strip() == "worker|-m makerhub worker"
+    assert res_worker.stdout.strip() == "worker|-m makerhub check-deploy\nworker|-m makerhub worker"
 
     res_migrate = subprocess.run(["sh", str(script), "migrate-db"], capture_output=True, text=True, env=env)
     assert res_migrate.returncode == 0
-    assert res_migrate.stdout.strip() == "UNSET|-m makerhub migrate-db"
+    assert res_migrate.stdout.strip() == "UNSET|-m makerhub check-deploy\nUNSET|-m makerhub migrate-db"
 
     res_hc = subprocess.run(["sh", str(script), "healthcheck"], capture_output=True, text=True, env=env)
     assert res_hc.returncode == 0

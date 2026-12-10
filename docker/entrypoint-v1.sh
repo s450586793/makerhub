@@ -8,13 +8,19 @@ fi
 case "$1" in
   app)
     export MAKERHUB_PROCESS_ROLE="${MAKERHUB_PROCESS_ROLE:-app}"
+    python -m makerhub check-deploy
     exec python -m makerhub "$@"
     ;;
   worker)
     export MAKERHUB_PROCESS_ROLE="${MAKERHUB_PROCESS_ROLE:-worker}"
+    python -m makerhub check-deploy
     exec python -m makerhub "$@"
     ;;
-  migrate-db|healthcheck)
+  migrate-db)
+    python -m makerhub check-deploy
+    exec python -m makerhub "$@"
+    ;;
+  healthcheck)
     exec python -m makerhub "$@"
     ;;
   *)
