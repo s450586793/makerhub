@@ -323,7 +323,7 @@ curl -fsS http://127.0.0.1:9042/api/public/health/ready
 1. **升级前准备**：保持同一 PostgreSQL 实例并确保 `makerhub_v1` 库已就绪，为新数据根目录 `MAKERHUB_LIBRARY_PATH` 预留「源大小 + 10%」磁盘空间。
 2. **在线 `dry-run`**：在 v0 正常运行期间执行 `python scripts/migrate_from_v0.py dry-run`，检查生成的 `migration-report.json`。
 3. **停服与迁移**：停止 v0 的 App 与 Worker 后执行 `python scripts/migrate_from_v0.py migrate`（支持断点续传与 `--skip-item`）。
-4. **启动验收与清理**：启动 `compose.v1.yaml` 并完成功能验收；确认无误后再以读写挂载执行 `cleanup --confirm` 清理旧目录与旧库（清理前随时可回退至 `v0.23.5`）。
+4. **启动验收与清理**：启动 `compose.yaml` 并完成功能验收；确认无误后再以读写挂载执行 `cleanup --confirm` 清理旧目录与旧库（清理前随时可回退至 `v0.23.5`）。
 
 ## 从旧版迁移
 

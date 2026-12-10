@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def _compose() -> dict:
-    return yaml.safe_load((ROOT / "compose.v1.yaml").read_text(encoding="utf-8"))
+    return yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
 
 
 def test_compose_four_services_and_restart():
@@ -23,7 +23,7 @@ def test_compose_app_worker_contract():
     s = _compose()["services"]
     for name, cmd in (("makerhub-app", ["app"]), ("makerhub-worker", ["worker"])):
         svc = s[name]
-        assert svc["image"] == "ghcr.io/s450586793/makerhub:v1-beta"
+        assert svc["image"] == "ghcr.io/s450586793/makerhub:latest"
         assert svc["command"] == cmd
         assert svc["environment"]["MAKERHUB_DATABASE_URL"].endswith("@makerhub-postgres:5432/makerhub_v1")
         assert any(v.endswith(":/app/library") for v in svc["volumes"])
@@ -40,9 +40,9 @@ def test_compose_app_worker_contract():
 
 
 def test_dockerfile_v1():
-    text = (ROOT / "Dockerfile.v1").read_text(encoding="utf-8")
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "FROM python:3.12-slim" in text and "FROM node:20-slim" in text
-    assert "requirements-v1.txt" in text and "entrypoint-v1.sh" in text
+    assert "requirements.txt" in text and "entrypoint-v1.sh" in text
     assert "opencv" not in text.lower() and "COPY app " not in text
     assert "MAKERHUB_WEBUI_DIST=/app/webui/dist" in text
     assert "ARG MAKERHUB_APP_VERSION" in text

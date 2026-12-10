@@ -182,7 +182,7 @@ def test_module_entry_help():
 
 
 def test_compose_worker_mounts_legacy_read_only():
-    svc = yaml.safe_load((ROOT / "compose.v1.yaml").read_text(encoding="utf-8"))["services"][
+    svc = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"][
         "makerhub-worker"
     ]
     assert any(str(v).endswith(":/app/data:ro") for v in svc["volumes"])

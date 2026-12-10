@@ -46,5 +46,5 @@ def test_no_captcha_automation():
         if "tests" not in p.parts and FORBIDDEN.search(p.read_text(encoding="utf-8"))
     ]
     assert offenders == []
-    reqs = (ROOT / "requirements-v1.txt").read_text(encoding="utf-8").lower()
+    reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
     assert "opencv" not in reqs
