@@ -87,12 +87,11 @@ def test_entrypoint_passthrough_and_dispatch(tmp_path):
 
 
 def test_workflow_publishes_v1_beta():
-    wf = yaml.safe_load((ROOT / ".github/workflows/docker-v1.yml").read_text(encoding="utf-8"))
+    wf = yaml.safe_load((ROOT / ".github/workflows/docker.yml").read_text(encoding="utf-8"))
     on = wf.get("on", wf.get(True))  # PyYAML parses `on` as True
-    assert on["push"]["branches"] == ["v1"]
+    assert "v1" in on["push"]["branches"]
     assert "workflow_dispatch" in on
-    text = (ROOT / ".github/workflows/docker-v1.yml").read_text(encoding="utf-8")
-    assert "file: Dockerfile.v1" in text
-    assert "ghcr.io/s450586793/makerhub:v1-beta" in text
-    assert "pytest makerhub -q" in text and "compose.v1.yaml config --quiet" in text
-    assert wf["jobs"]["publish"]["needs"] == "verify"
+    text = (ROOT / ".github/workflows/docker.yml").read_text(encoding="utf-8")
+    assert "v1-beta" in text
+    assert "pytest makerhub -q" in text and "compose.yaml config --quiet" in text
+    assert wf["jobs"]["beta"]["needs"] == "verify"

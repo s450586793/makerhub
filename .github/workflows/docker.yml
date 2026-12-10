@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - v1
     tags:
       - "v*"
   workflow_dispatch:
@@ -19,20 +20,6 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: makerhub_test
-          POSTGRES_PASSWORD: makerhub_test
-          POSTGRES_DB: makerhub_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U makerhub_test -d makerhub_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,34 +27,32 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
 
       - name: Install backend dependencies
-        run: python -m pip install -r requirements.txt pytest PyYAML
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Run backend tests
-        env:
-          MAKERHUB_TEST_DATABASE_URL: postgresql://makerhub_test:makerhub_test@127.0.0.1:5432/makerhub_test
-        run: python -m pytest -q
+        run: python -m pytest makerhub -q
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: webui/package-lock.json
 
       - name: Install frontend dependencies
-        working-directory: frontend
+        working-directory: webui
         run: npm ci
 
       - name: Run frontend tests
-        working-directory: frontend
+        working-directory: webui
         run: npm test
 
       - name: Build frontend
-        working-directory: frontend
+        working-directory: webui
         run: npm run build
 
       - name: Validate Compose files
@@ -93,7 +78,39 @@ jobs:
       - name: Smoke test image
         run: >-
           docker run --rm makerhub:verify
-          python -c "from importlib.metadata import version; from pathlib import Path; import cv2, numpy as np; import app.main; from app.services.makerworld_captcha_vision import solve_click_challenge; image_version = Path('/app/VERSION').read_text(encoding='utf-8').strip(); assert image_version; assert app.main.app.version == image_version; version('fastapi'); version('opencv-python-headless'); target = np.full((96, 96, 4), 255, dtype=np.uint8); candidate = np.full((96, 96, 4), 255, dtype=np.uint8); cv2.fillPoly(target, [np.array([(48, 14), (14, 78), (82, 78)])], (20, 20, 20, 255)); cv2.circle(candidate, (48, 48), 28, (20, 20, 20, 255), -1); encode = lambda image: cv2.imencode('.png', image)[1].tobytes(); result = solve_click_challenge(encode(target), [encode(candidate), encode(target)]); assert result['ok'] and result['candidate_index'] == 1"
+          python -c "import importlib.util; from pathlib import Path; import makerhub.core.app; image_version = Path('/app/VERSION').read_text(encoding='utf-8').strip(); assert image_version; assert makerhub.core.app.create_app().version == image_version; assert importlib.util.find_spec('cv2') is None; assert list(Path('/app/makerhub/browser/node').glob('*.mjs')); assert Path('/app/webui/dist/index.html').is_file()"
+
+  beta:
+    needs: verify
+    if: github.ref == 'refs/heads/v1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push v1-beta image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/makerhub:v1-beta
+            ghcr.io/${{ github.repository_owner }}/makerhub:v1-beta-${{ github.sha }}
+          build-args: |
+            MAKERHUB_APP_VERSION=v1-beta+${{ github.sha }}
 
   release:
     needs: verify
@@ -112,7 +129,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Check release tag
         run: |

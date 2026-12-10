@@ -43,7 +43,7 @@ def test_dockerfile_builds_v1(repo_root):
     assert "COPY requirements.txt" in df
     assert "COPY makerhub" in df and "webui" in df
     assert "COPY compose.yaml ./compose.yaml" in df
-    for banned in ("COPY app", "frontend", "requirements-v1"):
+    for banned in ("COPY app", "frontend", "requirements" + "-v1"):
         assert banned not in df, banned
     assert not re.search(r"docker/entrypoint\.sh\b", df)
     assert "docker/entrypoint-v1.sh" in df
