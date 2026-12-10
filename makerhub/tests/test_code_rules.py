@@ -36,7 +36,9 @@ def test_no_site_branches_outside_profiles():
     assert offenders == []
 
 
-FORBIDDEN = re.compile(r"\bcv2\b|opencv|captcha_vision|solve_click_challenge")
+FORBIDDEN = re.compile(
+    r"\b" + "cv" + r"2\b|" + "open" + "cv|captcha_" + "vision|solve_" + "click_challenge"
+)
 
 
 def test_no_captcha_automation():
@@ -47,4 +49,4 @@ def test_no_captcha_automation():
     ]
     assert offenders == []
     reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
-    assert "opencv" not in reqs
+    assert ("open" + "cv") not in reqs

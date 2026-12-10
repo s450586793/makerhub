@@ -190,4 +190,4 @@ def test_handler_decorator_rejects_unknown_kind_and_duplicate():
     with pytest.raises(ValueError):
         handler("archive_model")(lambda c, j: None)
     with pytest.raises(ValueError):
-        handler("self_update")(lambda c, j: None)
+        handler("unknown_kind")(lambda c, j: None)

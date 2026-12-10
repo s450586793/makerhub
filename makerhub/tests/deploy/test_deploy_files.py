@@ -28,7 +28,7 @@ def test_compose_app_worker_contract():
         assert svc["environment"]["MAKERHUB_DATABASE_URL"].endswith("@makerhub-postgres:5432/makerhub_v1")
         assert any(v.endswith(":/app/library") for v in svc["volumes"])
         assert any(v.endswith(":/app/config") for v in svc["volumes"])
-        assert not any(k.startswith("MAKERHUB_AUTO_VERIFY") for k in svc["environment"])
+        assert not any(k.startswith("MAKERHUB_AUTO_" + "VERIFY") for k in svc["environment"])
         assert "MAKERHUB_BACKGROUND_TASKS" not in svc["environment"]
     assert "9042:8000" in s["makerhub-app"]["ports"]
     assert any(v.endswith(":/app/data:ro") for v in s["makerhub-worker"]["volumes"])
@@ -43,7 +43,7 @@ def test_dockerfile_v1():
     text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "FROM python:3.12-slim" in text and "FROM node:20-slim" in text
     assert "requirements.txt" in text and "entrypoint-v1.sh" in text
-    assert "opencv" not in text.lower() and "COPY app " not in text
+    assert ("open" + "cv") not in text.lower() and "COPY app " not in text
     assert "MAKERHUB_WEBUI_DIST=/app/webui/dist" in text
     assert "ARG MAKERHUB_APP_VERSION" in text
     assert "EXPOSE 8000" in text

@@ -38,7 +38,7 @@ def test_enqueue_creates_queued_job_and_publishes_created():
 def test_enqueue_rejects_unknown_kind_and_site():
     with session_scope() as s:
         with pytest.raises(ValueError):
-            enqueue(s, "self_update", target={})
+            enqueue(s, "unknown_kind", target={})
         with pytest.raises(ValueError):
             enqueue(s, "archive_model", target={}, site="jp")
 

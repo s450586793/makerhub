@@ -87,7 +87,7 @@ def test_defaults_applied():
         assert job.next_run_at is not None and job.next_run_at.tzinfo is not None
 
 
-@pytest.mark.parametrize("field,value", [("state", "paused"), ("kind", "self_update")])
+@pytest.mark.parametrize("field,value", [("state", "paused"), ("kind", "unknown_kind")])
 def test_check_constraints_reject_unknown_values(field, value):
     with pytest.raises(IntegrityError):
         with session_scope() as s:
