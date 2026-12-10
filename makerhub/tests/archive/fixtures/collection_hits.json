@@ -1,0 +1,18 @@
+{
+  "total": 2,
+  "hasNext": false,
+  "hits": [
+    {
+      "designId": 3100001,
+      "title": "Collection Item 1",
+      "coverUrl": "https://cdn.example.test/c/1.jpg",
+      "favoritedAt": "2026-12-01T10:00:00Z"
+    },
+    {
+      "designId": 3100002,
+      "title": "Collection Item 2",
+      "coverUrl": "https://cdn.example.test/c/2.jpg",
+      "favoritedAt": "2026-12-02T12:30:00Z"
+    }
+  ]
+}

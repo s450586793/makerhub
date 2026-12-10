@@ -8,30 +8,23 @@ services:
   makerhub-app:
     image: ghcr.io/s450586793/makerhub:latest
     container_name: makerhub-app
+    command: ["app"]
     init: true
     ports:
       - "9042:8000"
     environment:
       TZ: Asia/Shanghai
-      MAKERHUB_ENTRYPOINT: app
       MAKERHUB_PROCESS_ROLE: app
-      MAKERHUB_BACKGROUND_TASKS: "false"
-      MAKERHUB_WORKER_CONTAINER_NAME: makerhub-worker
-      MAKERHUB_WEB_WORKERS: "1"
       MAKERHUB_WORKER_CONCURRENCY: "4"
-      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
+      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub_v1
       MAKERHUB_CLOAKBROWSER_URL: http://cloakbrowser:8080
       MAKERHUB_CLOAKBROWSER_AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
       MAKERHUB_CLOAKBROWSER_PUBLIC_URL: ${MAKERHUB_CLOAKBROWSER_PUBLIC_URL:-}
       MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
-      MAKERHUB_AUTO_VERIFY_3MF: "${MAKERHUB_AUTO_VERIFY_3MF:-true}"
-      MAKERHUB_AUTO_VERIFY_CHALLENGES: "${MAKERHUB_AUTO_VERIFY_CHALLENGES:-true}"
       MAKERHUB_TRUSTED_PROXIES: ${MAKERHUB_TRUSTED_PROXIES:-}
     volumes:
-      - ${MAKERHUB_CONFIG_PATH:-./data/config}:/app/config
-      - ${MAKERHUB_ARCHIVE_PATH:-./data/archive}:/app/data
-      # 高风险可选：只有明确需要网页一键更新时再挂载 Docker socket。
-      # - /var/run/docker.sock:/var/run/docker.sock
+      - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
+      - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
     depends_on:
       makerhub-postgres:
         condition: service_healthy
@@ -50,36 +43,33 @@ services:
   makerhub-worker:
     image: ghcr.io/s450586793/makerhub:latest
     container_name: makerhub-worker
+    command: ["worker"]
     init: true
     environment:
       TZ: Asia/Shanghai
-      MAKERHUB_ENTRYPOINT: worker
       MAKERHUB_PROCESS_ROLE: worker
-      MAKERHUB_BACKGROUND_TASKS: "true"
       MAKERHUB_WORKER_CONCURRENCY: "4"
-      MAKERHUB_HEAVY_JOB_NICE: "10"
-      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
+      MAKERHUB_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub_v1
       MAKERHUB_CLOAKBROWSER_URL: http://cloakbrowser:8080
       MAKERHUB_CLOAKBROWSER_AUTH_TOKEN: ${MAKERHUB_CLOAKBROWSER_AUTH_TOKEN:?set MAKERHUB_CLOAKBROWSER_AUTH_TOKEN in .env}
       MAKERHUB_CLOAKBROWSER_PUBLIC_URL: ${MAKERHUB_CLOAKBROWSER_PUBLIC_URL:-}
       MAKERHUB_CLOAKBROWSER_TIMEOUT: "30"
-      MAKERHUB_AUTO_VERIFY_3MF: "${MAKERHUB_AUTO_VERIFY_3MF:-true}"
-      MAKERHUB_AUTO_VERIFY_CHALLENGES: "${MAKERHUB_AUTO_VERIFY_CHALLENGES:-true}"
       MAKERHUB_CLOAKBROWSER_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_IDLE_SECONDS:-1800}"
       MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS: "${MAKERHUB_CLOAKBROWSER_AUTOMATION_IDLE_SECONDS:-120}"
-      MAKERHUB_WORKER_RECYCLE_RSS_MIB: "${MAKERHUB_WORKER_RECYCLE_RSS_MIB:-2048}"
-      MAKERHUB_WORKER_HARD_RECYCLE_RSS_MIB: "${MAKERHUB_WORKER_HARD_RECYCLE_RSS_MIB:-4096}"
-      MAKERHUB_ORGANIZER_RECYCLE_RSS_MIB: "${MAKERHUB_ORGANIZER_RECYCLE_RSS_MIB:-768}"
+      # 仅迁移期间需要，cleanup 后删除
+      MAKERHUB_V0_DATABASE_URL: postgresql://makerhub:${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}@makerhub-postgres:5432/makerhub
     volumes:
-      - ${MAKERHUB_CONFIG_PATH:-./data/config}:/app/config
-      - ${MAKERHUB_ARCHIVE_PATH:-./data/archive}:/app/data
+      - ${MAKERHUB_LIBRARY_PATH:-./data/library}:/app/library
+      - ${MAKERHUB_CONFIG_PATH:-./data/config-v1}:/app/config
+      # 仅迁移期间需要，cleanup 后删除
+      - ${MAKERHUB_V0_ARCHIVE_PATH:-./data/archive}:/app/data:ro
     depends_on:
       makerhub-postgres:
         condition: service_healthy
       cloakbrowser:
         condition: service_started
     healthcheck:
-      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      test: ["CMD", "python", "-m", "makerhub", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -93,7 +83,7 @@ services:
     container_name: makerhub-postgres
     environment:
       TZ: Asia/Shanghai
-      POSTGRES_DB: makerhub
+      POSTGRES_DB: makerhub_v1
       POSTGRES_USER: makerhub
       POSTGRES_PASSWORD: ${MAKERHUB_POSTGRES_PASSWORD:?set MAKERHUB_POSTGRES_PASSWORD in .env}
     volumes:

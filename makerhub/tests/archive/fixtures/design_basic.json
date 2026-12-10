@@ -1,0 +1,58 @@
+{
+  "id": 2416065,
+  "title": "Demo Desk Organizer",
+  "summaryHtml": "<p>A clean desk organizer for 3D printing.</p>",
+  "coverUrl": "https://cdn.example.test/models/2416065/cover.jpg",
+  "tags": ["organizer", "desk"],
+  "likeCount": 120,
+  "collectionCount": 35,
+  "downloadCount": 45,
+  "printCount": 12,
+  "readCount": 300,
+  "commentCount": 23,
+  "createTime": "2026-04-20T08:00:00Z",
+  "license": "CC BY 4.0",
+  "designCreator": {
+    "uid": 10001,
+    "handle": "maker",
+    "name": "Maker Studio",
+    "avatarUrl": "https://cdn.example.test/avatars/maker.jpg"
+  },
+  "designExtension": {
+    "design_pictures": [
+      {"url": "https://cdn.example.test/models/2416065/p1.jpg"},
+      {"url": "https://cdn.example.test/models/2416065/p2.jpg"},
+      {"url": "https://cdn.example.test/models/2416065/p3.jpg"}
+    ],
+    "design_guide": [
+      {"name": "Assembly Guide.pdf", "url": "https://cdn.example.test/models/2416065/guide.pdf"}
+    ],
+    "design_bom": [
+      {"name": "BOM.csv", "url": "https://cdn.example.test/models/2416065/bom.csv"}
+    ]
+  },
+  "instances": [
+    {
+      "id": 101,
+      "profileId": 101,
+      "title": "0.2mm Standard",
+      "plateCount": 2,
+      "printTime": 3600,
+      "printer": "X1 Carbon",
+      "filaments": [
+        {"material": "PLA", "color": "#FFFFFF", "weight": 42.5}
+      ]
+    },
+    {
+      "id": 102,
+      "profileId": 102,
+      "title": "0.16mm Fine",
+      "plateCount": 2,
+      "printTime": 5400,
+      "printer": "A1",
+      "filaments": [
+        {"material": "PETG", "color": "#000000", "weight": 45.0}
+      ]
+    }
+  ]
+}

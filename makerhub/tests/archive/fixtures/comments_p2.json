@@ -1,0 +1,8 @@
+{
+  "total": 23,
+  "hits": [
+    {"comment": {"commentId": "c21", "commentContent": "Comment 21", "commentTime": "2026-04-21T12:18:00Z", "user": {"nickName": "U21"}}},
+    {"comment": {"commentId": "c22", "commentContent": "Comment 22", "commentTime": "2026-04-21T12:19:00Z", "user": {"nickName": "U22"}}},
+    {"comment": {"commentId": "c23", "commentContent": "Comment 23", "commentTime": "2026-04-21T12:20:00Z", "user": {"nickName": "U23"}}}
+  ]
+}

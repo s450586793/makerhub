@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+pgserver==0.1.4
+PyYAML==6.0.4

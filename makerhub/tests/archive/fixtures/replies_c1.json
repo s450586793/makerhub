@@ -1,0 +1,26 @@
+{
+  "hasMore": false,
+  "replies": [
+    {
+      "commentId": "c1-r1",
+      "rootCommentId": "c1",
+      "commentContent": "Thanks!",
+      "commentTime": "2026-04-21T10:05:00Z",
+      "user": {"nickName": "Maker Studio"}
+    },
+    {
+      "commentId": "c1-r2",
+      "rootCommentId": "c1",
+      "commentContent": "What layer height did you use?",
+      "commentTime": "2026-04-21T10:06:00Z",
+      "user": {"nickName": "Carol"}
+    },
+    {
+      "commentId": "c1-r3",
+      "rootCommentId": "c1",
+      "commentContent": "0.2mm standard profile.",
+      "commentTime": "2026-04-21T10:07:00Z",
+      "user": {"nickName": "Alice"}
+    }
+  ]
+}

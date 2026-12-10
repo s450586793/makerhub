@@ -1,0 +1,50 @@
+{
+  "/v1/user-service/my/profile": {
+    "uid": "42",
+    "handle": "me",
+    "name": "Me",
+    "avatarUrl": "https://example.com/me.png"
+  },
+  "/v1/user-service/user/42/follows": {
+    "total": 3,
+    "hasNext": false,
+    "hits": [
+      {
+        "uid": "101",
+        "username": "alice",
+        "name": "Alice",
+        "avatarUrl": "https://example.com/alice.png",
+        "fanCount": 12
+      },
+      {
+        "uid": "102",
+        "username": "carol",
+        "name": "Carol",
+        "avatarUrl": "https://example.com/carol.png",
+        "fanCount": 8
+      },
+      {
+        "uid": "999",
+        "username": "user_999",
+        "name": "Synthetic User",
+        "fanCount": 1
+      }
+    ]
+  },
+  "/v1/design-service/favorites/following": {
+    "total": 2,
+    "hasNext": false,
+    "hits": [
+      {
+        "id": "555",
+        "name": "实用工具",
+        "designCount": 5
+      },
+      {
+        "id": "556",
+        "name": "Bob的收藏夹",
+        "designCount": 3
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": 5,
+  "title": "Platform Print Only Demo",
+  "coverUrl": "https://cdn.example.test/models/5/cover.jpg",
+  "license": "SDFL-PPO",
+  "threeMfDownloadAllowed": false,
+  "instances": [
+    {
+      "id": 301,
+      "title": "Main Profile"
+    }
+  ]
+}

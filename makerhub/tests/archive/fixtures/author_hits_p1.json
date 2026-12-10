@@ -1,0 +1,26 @@
+{
+  "total": 25,
+  "hasNext": true,
+  "hits": [
+    {"id": 2416065, "title": "Model 01", "coverUrl": "https://cdn.example.test/m/01.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416066, "title": "Model 02", "coverUrl": "https://cdn.example.test/m/02.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416067, "title": "Model 03", "coverUrl": "https://cdn.example.test/m/03.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416068, "title": "Model 04", "coverUrl": "https://cdn.example.test/m/04.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416069, "title": "Model 05", "coverUrl": "https://cdn.example.test/m/05.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416070, "title": "Model 06", "coverUrl": "https://cdn.example.test/m/06.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416071, "title": "Model 07", "coverUrl": "https://cdn.example.test/m/07.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416072, "title": "Model 08", "coverUrl": "https://cdn.example.test/m/08.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416073, "title": "Model 09", "coverUrl": "https://cdn.example.test/m/09.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416074, "title": "Model 10", "coverUrl": "https://cdn.example.test/m/10.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416075, "title": "Model 11", "coverUrl": "https://cdn.example.test/m/11.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416076, "title": "Model 12", "coverUrl": "https://cdn.example.test/m/12.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416077, "title": "Model 13", "coverUrl": "https://cdn.example.test/m/13.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416078, "title": "Model 14", "coverUrl": "https://cdn.example.test/m/14.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416079, "title": "Model 15", "coverUrl": "https://cdn.example.test/m/15.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416080, "title": "Model 16", "coverUrl": "https://cdn.example.test/m/16.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416081, "title": "Model 17", "coverUrl": "https://cdn.example.test/m/17.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416082, "title": "Model 18", "coverUrl": "https://cdn.example.test/m/18.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416083, "title": "Model 19", "coverUrl": "https://cdn.example.test/m/19.jpg", "designCreator": {"uid": 10001, "handle": "maker"}},
+    {"id": 2416084, "title": "Model 20", "coverUrl": "https://cdn.example.test/m/20.jpg", "designCreator": {"uid": 10001, "handle": "maker"}}
+  ]
+}

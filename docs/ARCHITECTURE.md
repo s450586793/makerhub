@@ -1,87 +1,63 @@
-# MakerHub 架构说明
+# MakerHub v1 架构说明
 
-MakerHub 目前采用“模块化单体 + 后台 worker + Postgres 索引”的结构。代码仍在一个仓库和一个 FastAPI 应用里，但每块业务要通过清晰的 service/API 契约交互，避免后续 Codex 会话为了改一个按钮或一个流程被迫读完整项目。
+MakerHub v1 采用“模块化单体 + Postgres 任务队列 + 独立 CloakBrowser 服务”的四容器架构，所有结构化状态均以 PostgreSQL（`makerhub_v1`）为唯一数据源，文件根目录 `/app/library` 仅保存模型本体、媒体、附件与导入收件箱。
 
 ## 运行形态
 
-- `makerhub-app`：FastAPI API、Vue SPA 静态文件、登录鉴权、页面数据读取、轻量写操作入口。
-- `makerhub-worker`：归档队列、订阅同步、源端刷新、本地整理、数据库索引重建、Three.js 封面生成等后台任务。
-- `makerhub-postgres`：结构化配置、JSON 状态、业务日志、模型卡片索引等数据。
-- 文件目录仍保存大文件本体：图片、3MF/STL/STEP/OBJ、PDF/Excel/附件、归档元数据文件。
+- `makerhub-app`（`makerhub/core/app.py`）：FastAPI API、鉴权守卫、静态托管 `webui/` 构建产物及轻量控制面操作。
+- `makerhub-worker`（`makerhub/jobs/worker.py`）：消费 Postgres 任务队列，执行归档、补档、订阅同步、源端刷新、本地整理与封面生成。
+- `makerhub-postgres`：PostgreSQL 16，存储配置、账号、任务队列、模型库索引、订阅、分享与脱敏业务日志；由 `makerhub/alembic/` 管理迁移。
+- `cloakbrowser`：独立浏览器控制面，维护国内站与国际站持久化 profile、Cookie 与人机验证会话。
 
-## 主要目录
+## 模块职责
 
-- `app/main.py`：FastAPI 入口、中间件、鉴权守卫、启动/关闭后台管理器。
-- `app/api/`：HTTP 路由层。只做请求参数、权限、响应拼装，不应承载复杂业务。
-- `app/services/`：业务模块实现。后续修改优先在这里找对应模块。
-- `app/core/`：配置目录、数据库连接、JSON store、安全工具、时间工具。
-- `app/schemas/`：Pydantic 配置和请求/响应模型。
-- `frontend/src/`：Vue SPA、页面、组件、API client、主题和缓存。
-- `tests/`：单元/集成级回归测试。
-- `docs/modules/`：模块契约文档。新会话优先读对应模块文档。
+所有业务代码按领域拆分为 `makerhub/` 下的 13 个模块，详见 [模块索引](MODULES.md)：
 
-## 数据分层
+| 模块 | 目录 | 核心职责 |
+| --- | --- | --- |
+| Core | `makerhub/core/` | 配置、环境变量、数据库连接、Session/Token 鉴权、用户管理、脱敏业务日志、部署守卫与基础错误类型 |
+| Sites | `makerhub/sites/` | 站点配置（国内站/国际站域名、路由特征与站点级默认策略） |
+| Browser | `makerhub/browser/` | CloakBrowser 客户端、HTTP 控制面封装、人机验证交互与浏览器异常分类 |
+| Accounts | `makerhub/accounts/` | 线上账号管理、站点连通性探测、门禁状态（登录态/验证态）判定 |
+| Jobs | `makerhub/jobs/` | Postgres 任务队列、Worker 主循环、重试退避策略与实时事件投影 |
+| Library | `makerhub/library/` | 模型库仓储、列表查询、详情聚合、文件/附件/下载路由、收藏与打印标记、存储路径规范 |
+| Archive | `makerhub/archive/` | MakerWorld 单模型/批量发现、抓取流水线、静态资源下载、3MF 授权与配额、缺失 3MF 补档 |
+| Verification | `makerhub/verification/` | 需要验证时的会话挂起、首页/任务页待办卡片生成、CloakBrowser 验证窗体桥接与复测恢复 |
+| Subscriptions | `makerhub/subscriptions/` | 订阅 CRUD、定时调度、关注作者/收藏夹/合集导入、来源库聚合与 URL 解析 |
+| Refresh | `makerhub/refresh/` | 已归档模型源端刷新（评论、附件、打印配置、源端删除检测）与增量合并 |
+| Local Import | `makerhub/local_import/` | Web/iOS/`inbox/` 本地导入、压缩包解压与文件分类整理、去重、本地模型编辑与封面预览 |
+| Sharing | `makerhub/sharing/` | 分享码生成与校验、匿名/受限接收页面、移动端 Token 与 iOS 快捷指令上传入口 |
+| Migration | `makerhub/migration/` | v0 到 v1 的预检、断点续传复制、库表映射、报告生成与 `cleanup` 清理 |
 
-- Postgres 存结构化状态和索引：
-  - `makerhub_json_state`：配置、鉴权 session、任务状态、订阅状态、模型 flags、更新状态、配额/限流和跨进程 marker 等 JSON 状态。
-  - `makerhub_logs`：业务日志运行期主数据。
-  - `archive_model_index`：模型库卡片索引，用于减少全量扫描归档目录。
-  - `makerhub_metadata`：数据库 schema、索引状态等元信息。
-- 文件系统存模型本体和导入入口：
-  - `/app/data`：MakerWorld 归档模型、本地模型最终库、图片、模型文件、附件和历史 `meta.json`。
-  - `/app/data/local`：本地整理入口、导入候选、整理中和输出目录。
-  - `/app/config/config`：兼容配置目录。
-  - `/app/config/state`：上传暂存、预览队列 marker、合并备份、必要的进程锁和临时文件。
-  - `/app/config/logs`：兼容日志目录；新业务日志写入 Postgres。
+前端工作台位于 `webui/src/`（Vue 3 + Vite），通过 REST API 与 SSE/事件接口与 `makerhub-app` 通信，设计规范见 [UI 设计系统](UI_DESIGN_SYSTEM.md)。
 
-数据库版本运行期以 Postgres 为结构化状态和业务日志源；旧 JSON/marker/log 文件不再作为数据库不可用时的运行期后备，也不再有自动导入入口。
+## 关键链路
 
-运行状态字段、状态枚举、事件 scope 和写入频率约束见 [Runtime State Contracts](modules/state_contracts.md)。涉及 `archive_queue`、`missing_3mf`、`organize_tasks`、`subscriptions_state`、`remote_refresh_state`、`source_refresh_queue`、`source_refresh_runs` 等 JSON state 的改动，应先更新该契约，再修改写入端和前端消费者。
+### 1. 门禁（Gate）链路
 
-## 模块边界
+```
+任务入队 / 触发执行
+  -> accounts/gates.py + sites/profiles.py 检查站点代理、登录态与验证锁
+  -> 通过：放行至 archive / subscriptions / refresh 通过 browser/gateway.py 请求控制面
+  -> 拦截（未登录 / 需人机验证）：
+       写入 verification/attention.py 待办 -> 挂起同站点后续任务
+       -> 用户在 Web UI 完成 MW 验证卡片或 CloakBrowser 窗口操作
+       -> verification/sessions.py 复测通过 -> 自动解除门禁并恢复队列
+```
 
-优先按 `docs/MODULES.md` 和 `docs/modules/*.md` 切分上下文。改一个模块时，先读该模块文档，再读列出的 owner files。只有修改跨模块契约时，才同时读被调用模块文档。
+### 2. 队列（Queue）链路
 
-约定：
+- 所有后台长任务（归档、缺失 3MF 补档、订阅同步、源端刷新、本地整理）统一由 `makerhub/jobs/queue.py` 持久化到 Postgres。
+- `makerhub/jobs/worker.py` 按并发与站点约束拉取任务，调用各业务模块的 `handlers.py` 执行。
+- 执行进度与状态变更通过 `makerhub/jobs/events.py` 广播，前端页面直接消费统一任务状态，不维护孤立内存进度。
 
-- API 层调用 service facade，不直接复制 service 内部扫描、去重、抓取逻辑。
-- 前端只通过 `frontend/src/lib/api.js` 和已存在页面状态读取 API，不绕过后端拼文件路径。
-- 后台任务通过 `TaskStateStore`、业务日志和模块 service 更新进度，不让前端承担重计算。
-- 归档、本地导入、移动端导入、local 文件夹监听最终都要落到统一的模型库结构和索引刷新逻辑。
-- Cookie、Token、分享码、公网地址等敏感信息不得写入明文日志。
-- 大文件只存目录，数据库只存索引、状态、引用路径和必要 metadata。
+### 3. 错误类型链路
 
-## 请求与鉴权
+- 底层异常在边界处收敛为类型化错误：`makerhub/browser/errors.py`（代理、网络、限流、登录过期、需要验证、源端已删除）、`makerhub/library/errors.py`、`makerhub/local_import/errors.py`、`makerhub/sharing/errors.py` 及 `makerhub/core/errors.py`。
+- 任务失败时，错误类型与脱敏摘要同时写入任务记录与模型文件状态（如 `missing_3mf`）；`makerhub/jobs/retry.py` 依据错误类型决定自动重试、等待人工处理或终止。
+- 所有写往 `makerhub/core/logs.py` 的日志必须经过 `makerhub/core/redact.py` 脱敏，禁止输出明文 Cookie、Token、密码或签名下载链接。
 
-- 普通网页通过 session cookie 访问。
-- API Token 权限由 `app/services/auth.py` 管理，目前主要权限为：
-  - `mobile_import`：移动端/本地导入。
-  - `archive_write`：提交归档任务。
-  - `models_read`：读取模型库相关 API。
-- `app/main.py` 的 `auth_guard` 决定哪些 API 可以用 Token 访问，新增 API 时要确认权限归属。
-- `/api/public/*`、分享文件下载、移动端导入探针是公开/半公开入口，新增日志必须脱敏。
+## 存储与部署边界
 
-## 后台任务
-
-worker 启动后会初始化以下管理器：
-
-- `ArchiveTaskManager`：归档和 3MF 补档队列。
-- `SubscriptionManager`：订阅定时同步和 Cookie 关注来源同步。
-- `LocalOrganizerService`：本地整理入口扫描和整理 worker。
-- `SourceLibraryManager`：来源库快照和来源卡 metadata。
-- `SourceRefreshTaskManager`：源端刷新对外 manager，保留 `RemoteRefreshManager` 核心刷新引擎，并维护独立的 `source_refresh_queue` / `source_refresh_runs` 运行态投影。
-- 本地 Three.js 封面 worker：处理无图本地模型的预览封面。
-
-前端的进度条和任务卡片应读取统一状态，不要新建只存在前端内存里的长任务状态。
-
-## Codex 工作方式
-
-推荐每次按下面顺序开工：
-
-1. 读 `docs/MODULES.md`，确认模块归属。
-2. 读一个对应模块文档，例如 `docs/modules/local_import.md`。
-3. 只读模块文档列出的 owner files 和测试。
-4. 如果需要改跨模块契约，更新双方模块文档和 `docs/MODULES.md`。
-5. 改完跑模块文档列出的测试；跨模块改动再跑更宽的测试。
-
-“统领全项目”的会话负责边界、compose、数据库索引/状态契约、版本/README/发布；普通功能会话尽量只在一个模块内完成。
+- **文件根目录 `/app/library`**：`makerworld/<site>/<id>/` 存放归档模型、`local/<uuid>/` 存放本地导入模型、`inbox/` 为本地扫描收件箱。
+- **部署守卫**：`makerhub/core/deploy_guard.py` 在启动时校验 `/app/library` 挂载与 Postgres 库版本，检测到未迁移的 v0 环境时拒绝启动；标准更新通过 `docker compose pull && docker compose up -d --remove-orphans` 完成。

@@ -11,6 +11,7 @@ logs
 state
 archive
 local
+library
 *.db
 *.sqlite*
 
@@ -34,7 +35,6 @@ htmlcov
 
 # Installed dependencies and build output
 **/node_modules
-frontend/dist
 dist
 build
 coverage
@@ -47,7 +47,9 @@ worktrees
 
 # Development-only content
 docs
-tests
 README.md
 AGENTS.md
 videos/**/output
+.venv-v1
+webui/dist
+makerhub/tests
