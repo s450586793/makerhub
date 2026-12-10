@@ -92,3 +92,30 @@ def test_scan_is_read_only(v0_tree, library_root, legacy_snapshot):
     _scan(v0_tree, library_root)
     assert legacy_snapshot(v0_tree.root) == before
     assert not any(library_root.rglob("*")) if library_root.exists() else True
+
+
+def test_attachment_localname_with_prefix_not_marked_missing(tmp_path, library_root):
+    import json
+
+    root = tmp_path / "v0"
+    model_dir = root / "LOCAL_att"
+    (model_dir / "attachments").mkdir(parents=True)
+    (model_dir / "attachments" / "guide.zip").write_bytes(b"zip")
+    (model_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "id": "LOCAL_att",
+                "title": "Attachment Prefix",
+                "source": "local",
+                "attachments": [
+                    {"localName": "attachments/guide.zip"},
+                    {"localName": "attachments/absent.pdf"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    m = scan_legacy_root(root, library_paths=LibraryPaths(library_root)).by_key()[
+        "model:LOCAL_att"
+    ]
+    assert m.missing == ["attachments/absent.pdf"]

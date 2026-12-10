@@ -120,8 +120,9 @@ def _collect_missing(model_dir: Path, meta: dict[str, Any]) -> list[str]:
                 continue
             lname = att.get("localName")
             if isinstance(lname, str) and lname:
-                if not _is_regular_file(model_dir / "attachments" / lname):
-                    missing.add(f"attachments/{lname}")
+                clean = lname.lstrip("/\\").removeprefix("attachments/")
+                if clean and not _is_regular_file(model_dir / "attachments" / clean):
+                    missing.add(f"attachments/{clean}")
 
     images = meta.get("images")
     if isinstance(images, dict):
