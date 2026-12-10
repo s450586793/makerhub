@@ -14,7 +14,7 @@
 
 - 默认设计以当前深色模式为第一视觉基准，同时保持浅色模式可用。
 - 主题必须支持 `light`、`dark`、`auto`。
-- 核心 token 在 `app/static/css/app.css`：
+- 核心 token 在 `webui/src/styles/tokens.css`（基础与组件样式位于 `webui/src/styles/base.css`、`webui/src/styles/shell.css`、`webui/src/styles/forms.css`）：
   - 背景：`--bg`、`--bg-accent`
   - 表面：`--surface`、`--surface-soft`、`--surface-strong`、`--surface-floating`
   - 边框：`--border`、`--border-strong`
@@ -80,7 +80,7 @@
 ### v0.20 模型详情
 
 - 模型详情以 2026-09-15 的 MakerWorld 详情页为交互参考，浅色对齐参考页，深色继续使用 MakerHub token；其余工作台页面沿用原规范。
-- 新 Vue 详情使用 `detail-page--makerworld-v2` 和 `frontend/src/styles/model-detail.css`，与旧模板的 `detail-page--makerworld` 样式隔离。
+- 新 Vue 详情使用 `detail-page--makerworld-v2` 样式类，与旧模板样式隔离。
 - 桌面双栏比例约 3:2，图库为 4:3；手机顺序为图库、打印配置、详情导航与正文。配置数量较多时仅列表滚动。
 - 主下载操作仅下载所选本地文件，菜单提供 Bambu Studio、STL/CAD 和全部文件；收藏、打印标记使用本地 API。源站点赞仅展示归档计数，不伪造关注、助力或评论发布。
 - 配置卡显示独立缩略图与耗材；分盘只读取 `kind=plate` 的媒体，不用模型封面替代。许可缺失时明确显示未记录，不推断授权。
@@ -121,9 +121,9 @@
 
 改 UI 前至少确认：
 
-1. 这次改动属于哪个页面/模块，先读 `docs/modules/frontend_settings.md`。
-2. 是否复用 `app/static/css/app.css` 和 `frontend/src/style.css` 现有 token/组件。
+1. 这次改动属于哪个页面/模块，先读 `docs/MODULES.md`。
+2. 是否复用 `webui/src/styles/tokens.css`、`webui/src/styles/base.css`、`webui/src/styles/shell.css`、`webui/src/styles/forms.css` 现有 token/组件。
 3. 深色模式和浅色模式是否都可读。
 4. 顶部工具栏高度是否与其它页面一致。
 5. 文本、按钮、文件名、进度状态是否会在移动端溢出。
-6. 是否需要跑 `npm --prefix frontend run build`。
+6. 是否需要跑 `npm --prefix webui run build`。

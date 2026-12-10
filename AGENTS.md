@@ -5,7 +5,7 @@ For frontend work, follow [docs/UI_DESIGN_SYSTEM.md](docs/UI_DESIGN_SYSTEM.md) f
 Important current UI direction:
 
 - MakerHub is a dark, compact data workstation, not a marketing page.
-- Use existing tokens in `app/static/css/app.css` and `frontend/src/style.css`.
+- Use existing tokens in `webui/src/styles/tokens.css` and `webui/src/styles/base.css`.
 - Keep page top toolbars consistent across 首页、模型库、订阅库、本地库、源端刷新、归档任务、设置、日志.
 - Preserve `light` / `dark` / `auto` theme support.
 - Do not reintroduce the old white-only SaaS card style.

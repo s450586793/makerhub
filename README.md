@@ -338,9 +338,9 @@ npm --prefix webui run build
 
 - [架构说明](docs/ARCHITECTURE.md)
 - [模块索引](docs/MODULES.md)
-- [部署与更新](docs/modules/deployment_update.md)
-- [任务与 Worker](docs/modules/tasks_worker.md)
-- [账号、配置与安全](docs/modules/core.md)
+- [v0 到 v1 迁移指南](docs/MIGRATION.md)
+- [UI 设计系统](docs/UI_DESIGN_SYSTEM.md)
+- [iOS 快捷指令](docs/ios-makerhub-shortcut.md)
 - [完整更新记录](CHANGELOG.md)
 
 ## 更新记录

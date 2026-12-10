@@ -80,6 +80,9 @@ docker compose -f compose.yaml run --rm makerhub-worker python scripts/migrate_f
 
 ## 步骤 2：停止 v0
 
+> [!NOTE]
+> **旧冻结部署**：若旧实例启用了 `v0.23.5` 的冻结监控脚本 `makerhub_monitor.py`（位于旧版 `scripts` 目录，可从 `v0.23.5` tag 获取），请先停用该监控进程与相关定时任务，再停止 v0 容器并执行迁移，避免监控脚本自动拉起旧服务。
+
 确认 `dry-run` 报告无误后，进入**旧版 `compose.yaml` 所在目录**，停止 v0 的 App 与 Worker（保留 `makerhub-postgres` 继续运行）：
 
 ```bash
