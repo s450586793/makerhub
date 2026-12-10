@@ -31,27 +31,27 @@ def _check_versions(root: Path, tag: str) -> list[str]:
 
     version_sources: list[tuple[str, str]] = []
     try:
-        package = _read_json(root / "frontend" / "package.json")
-        version_sources.append(("frontend/package.json", str(package.get("version") or "")))
+        package = _read_json(root / "webui" / "package.json")
+        version_sources.append(("webui/package.json", str(package.get("version") or "")))
     except (OSError, json.JSONDecodeError, ValueError) as exc:
-        errors.append(f"frontend/package.json could not be read: {exc}")
+        errors.append(f"webui/package.json could not be read: {exc}")
 
     try:
-        package_lock = _read_json(root / "frontend" / "package-lock.json")
+        package_lock = _read_json(root / "webui" / "package-lock.json")
         root_package = package_lock.get("packages", {}).get("", {})
         if not isinstance(root_package, dict):
             root_package = {}
         version_sources.extend(
             [
-                ("frontend/package-lock.json", str(package_lock.get("version") or "")),
+                ("webui/package-lock.json", str(package_lock.get("version") or "")),
                 (
-                    "frontend/package-lock.json packages['']",
+                    "webui/package-lock.json packages['']",
                     str(root_package.get("version") or ""),
                 ),
             ]
         )
     except (AttributeError, OSError, json.JSONDecodeError, ValueError) as exc:
-        errors.append(f"frontend/package-lock.json could not be read: {exc}")
+        errors.append(f"webui/package-lock.json could not be read: {exc}")
 
     for source, candidate in version_sources:
         if candidate != version:

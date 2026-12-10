@@ -32,8 +32,7 @@ def test_v1_sources_do_not_reference_v0_paths(repo_root):
         (".py", ".js", ".mjs", ".vue", ".sh", ".json"),
     ):
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-            # scripts/check_release_version.py migrates from frontend/ to webui/ in Task 5.
-            if V0_REF.search(line) and f.name not in {"test_repo_layout.py", "check_release_version.py"}:
+            if V0_REF.search(line) and f.name != "test_repo_layout.py":
                 hits.append(f"{f.relative_to(repo_root)}:{n}: {line.strip()}")
     assert hits == []
 
