@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import pytest
 
 
@@ -48,3 +49,24 @@ def test_rejects_non_matching_tag(checker, tmp_path):
 def test_repository_is_consistent(checker, repo_root):
     version = (repo_root / "VERSION").read_text(encoding="utf-8").strip()
     assert checker.main(["--root", str(repo_root), "--tag", f"v{version}"]) == 0
+
+
+def test_version_is_1_0_0(repo_root, checker):
+    assert (repo_root / "VERSION").read_text(encoding="utf-8").strip() == "1.0.0"
+    assert checker.main(["--root", str(repo_root), "--tag", "v1.0.0"]) == 0
+
+
+def test_app_version_matches_version_file(repo_root):
+    from makerhub.core.app import create_app
+
+    assert create_app().version == (repo_root / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def test_changelog_top_entry_is_v1(repo_root):
+    text = (repo_root / "CHANGELOG.md").read_text(encoding="utf-8")
+    entries = re.findall(r"^## (\d{4}-\d{2}-\d{2}) · v(\S+)$", text, re.M)
+    assert entries[0][1] == "1.0.0"
+    assert entries[1][1] == "0.23.5"
+    top = text.split("\n## ", 2)[1]
+    for needle in ("不兼容", "docs/MIGRATION.md", "网页一键更新", "验证"):
+        assert needle in top
