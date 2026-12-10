@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/static/img/makerhub-logo.png" width="140" alt="MakerHub logo">
+  <img src="docs/assets/makerhub-logo.png" width="140" alt="MakerHub logo">
 </p>
 
 <h1 align="center">MakerHub</h1>
