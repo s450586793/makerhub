@@ -371,42 +371,53 @@ def list_models(session: Session, query: ModelQuery) -> ModelPage:
     """Query the model catalog with search, filters, sorting, and pagination."""
     primary_src = (
         select(ModelSource)
-        .where(ModelSource.model_id == Model.id)
-        .order_by(ModelSource.id.asc())
-        .limit(1)
-        .lateral("primary_src")
+        .distinct(ModelSource.model_id)
+        .order_by(ModelSource.model_id.asc(), ModelSource.id.asc())
+        .subquery("primary_src")
     )
     primary_alias = aliased(ModelSource, primary_src)
 
-    counts_rows = session.execute(
-        select(
-            func.coalesce(primary_src.c.site, "local").label("site_key"),
-            func.count(Model.id),
-        )
-        .select_from(Model)
-        .outerjoin(primary_src, true())
-        .where(Model.deleted_at.is_(None))
-        .group_by(literal_column("1"))
-    ).all()
-
-    source_counts = {"all": 0, **{site.key: 0 for site in all_sites()}, "local": 0}
-    for site_key, cnt in counts_rows:
-        count_int = int(cnt)
-        source_counts["all"] += count_int
-        if site_key in source_counts:
-            source_counts[site_key] = count_int
-    total = source_counts["all"]
-
-    filters = _build_filters(query, primary_src)
-    filtered_total = int(
+    total = int(
         session.scalar(
-            select(func.count(Model.id))
-            .select_from(Model)
-            .outerjoin(primary_src, true())
-            .where(*filters)
+            select(func.count(Model.id)).where(Model.deleted_at.is_(None))
         )
         or 0
     )
+    counts_rows = session.execute(
+        select(
+            primary_src.c.site,
+            func.count(Model.id),
+        )
+        .select_from(Model)
+        .join(primary_src, primary_src.c.model_id == Model.id)
+        .where(Model.deleted_at.is_(None))
+        .group_by(primary_src.c.site)
+    ).all()
+
+    source_counts = {"all": total, **{site.key: 0 for site in all_sites()}, "local": total}
+    known_site_total = 0
+    for site_key, cnt in counts_rows:
+        count_int = int(cnt)
+        if site_key in source_counts:
+            source_counts[site_key] = count_int
+            known_site_total += count_int
+    source_counts["local"] = max(0, total - known_site_total)
+
+    needs_primary_for_filter = query.source != "all"
+    needs_primary_for_sort = query.sort != "collectDate"
+
+    filters = _build_filters(query, primary_src)
+    if (
+        query.deleted == "exclude"
+        and not needs_primary_for_filter
+        and len(filters) == 1
+    ):
+        filtered_total = total
+    else:
+        count_stmt = select(func.count(Model.id)).select_from(Model)
+        if needs_primary_for_filter:
+            count_stmt = count_stmt.outerjoin(primary_src, primary_src.c.model_id == Model.id)
+        filtered_total = int(session.scalar(count_stmt.where(*filters)) or 0)
 
     page = max(1, query.page)
     page_size = max(1, min(query.page_size, 2000))
@@ -416,6 +427,27 @@ def list_models(session: Session, query: ModelQuery) -> ModelPage:
     missing_3mf_subq = _missing_3mf_subquery()
     order_clauses = _build_order(query.sort, primary_src)
 
+    id_stmt = select(Model.id).select_from(Model)
+    if needs_primary_for_filter or needs_primary_for_sort:
+        id_stmt = id_stmt.outerjoin(primary_src, primary_src.c.model_id == Model.id)
+    page_ids = [
+        int(mid)
+        for mid in session.scalars(
+            id_stmt.where(*filters).order_by(*order_clauses).offset(offset).limit(page_size)
+        ).all()
+    ]
+
+    if not page_ids:
+        return ModelPage(
+            items=[],
+            filtered_total=filtered_total,
+            total=total,
+            page=page,
+            page_size=page_size,
+            has_more=False,
+            source_counts=source_counts,
+        )
+
     rows = session.execute(
         select(
             Model,
@@ -424,16 +456,20 @@ def list_models(session: Session, query: ModelQuery) -> ModelPage:
             cover_subq.label("cover_rel"),
         )
         .select_from(Model)
-        .outerjoin(primary_alias, true())
-        .where(*filters)
-        .order_by(*order_clauses)
-        .offset(offset)
-        .limit(page_size)
+        .outerjoin(primary_alias, primary_alias.model_id == Model.id)
+        .where(Model.id.in_(page_ids))
     ).all()
 
+    row_by_id = {int(model.id): (model, primary, missing_cnt, cover_rel) for model, primary, missing_cnt, cover_rel in rows}
     items = [
-        serialize_model_card(model, primary, int(missing_cnt or 0), cover_rel)
-        for model, primary, missing_cnt, cover_rel in rows
+        serialize_model_card(
+            row_by_id[mid][0],
+            row_by_id[mid][1],
+            int(row_by_id[mid][2] or 0),
+            row_by_id[mid][3],
+        )
+        for mid in page_ids
+        if mid in row_by_id
     ]
     has_more = (offset + len(items)) < filtered_total
 

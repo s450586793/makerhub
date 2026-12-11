@@ -14,7 +14,7 @@
   <a href="https://github.com/s450586793/makerhub/pkgs/container/makerhub"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-makerhub-2496ED?logo=docker&logoColor=white"></a>
 </p>
 
-> 当前版本：`v1.0.1`
+> 当前版本：`v1.0.2`
 >
 > MakerHub 基于 [mw_archive_py](https://github.com/sonicmingit/mw_archive_py) 的抓取思路二次重构而来，感谢原作者 [sonicmingit](https://github.com/sonicmingit) 的开源分享。
 
@@ -345,6 +345,11 @@ npm --prefix webui run build
 
 ## 更新记录
 
+### 2026-12-11 · v1.0.2
+
+- 优化 `/api/models` 目录查询性能：用 `DISTINCT ON` 与分页 ID 预取替代全表 `LATERAL` 子查询，大幅提升 7,000+ 模型库首屏加载速度。
+- 修复模型详情打印配置标题与耗材克重显示：优先展示打印配置中文 `title` 与 `instanceFilaments` 克重。
+
 ### 2026-12-11 · v1.0.1
 
 - 修复 `/api/events` SSE 接口因同步路由在工作线程调用 `asyncio.get_running_loop()` 导致报错 `RuntimeError: no running event loop` 的问题。
@@ -355,12 +360,12 @@ npm --prefix webui run build
 - 任务队列与状态展示重构：失败原因按代理、网络、登录过期、需要验证、源端已删除、限流分类显示；需要验证时直接内嵌 MW 官方验证卡片或 CloakBrowser 窗口，完成后自动复测。
 - 代理与更新方式调整：国内站与国际站代理统一在设置页配置（留空即直连）；更新统一使用 `docker compose`（可选 Watchtower）。
 
+<details>
+<summary>历史版本</summary>
+
 ### 2026-11-23 · v0.23.5
 
 - 修复待重新下载列表的标题挤压、窄屏按钮重叠和错误空状态提示，兼容深浅主题。
-
-<details>
-<summary>历史版本</summary>
 
 ### 2026-11-23 · v0.23.4
 

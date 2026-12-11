@@ -1,5 +1,10 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.2
+
+- 优化 `/api/models` 目录查询性能：用 `DISTINCT ON` 与分页 ID 预取替代全表 `LATERAL` 子查询，将 7,000+ 模型首屏加载从约 8.7 秒降至毫秒级。
+- 修复模型详情打印配置标题与耗材克重显示：优先使用打印配置 `title` 与 `instanceFilaments`，并在前端兼容展示 `weight_g` 克重。
+
 ## 2026-12-11 · v1.0.1
 
 - 修复 `/api/events` SSE 接口因同步路由在工作线程调用 `asyncio.get_running_loop()` 导致报错 `RuntimeError: no running event loop` 的问题。

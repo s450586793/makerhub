@@ -282,7 +282,11 @@ def sanitize_description_html(model: Model, html: str) -> str:
 
 def _normalize_profile_filaments(item: dict[str, Any]) -> list[dict[str, Any]]:
     details = item.get("profileDetails") if isinstance(item.get("profileDetails"), dict) else {}
-    raw_items = item.get("filaments") if isinstance(item.get("filaments"), list) else details.get("filaments")
+    raw_items = (
+        item.get("instanceFilaments")
+        if isinstance(item.get("instanceFilaments"), list) and item.get("instanceFilaments")
+        else (item.get("filaments") if isinstance(item.get("filaments"), list) else details.get("filaments"))
+    )
     if not isinstance(raw_items, list):
         return []
 
@@ -339,9 +343,9 @@ def normalize_instances(
             or _prediction_time_seconds(details.get("prediction"))
         )
         title = str(
-            item.get("name")
-            or item.get("title")
+            item.get("title")
             or item.get("profileName")
+            or item.get("name")
             or item.get("fileName")
             or "未命名打印配置"
         )

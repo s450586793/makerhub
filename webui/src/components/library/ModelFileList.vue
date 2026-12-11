@@ -134,7 +134,8 @@ function formatBytes(bytes) {
 function formatFilament(fil) {
   const parts = [];
   if (fil.type) parts.push(fil.type);
-  if (fil.used_g != null) parts.push(`${fil.used_g}g`);
+  const weight = fil.used_g ?? fil.weight_g;
+  if (weight != null) parts.push(`${weight}g`);
   return parts.join(" ") || "耗材";
 }
 
