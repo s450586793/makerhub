@@ -1,5 +1,10 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.5
+
+- 修复作者/默认收藏夹订阅同步在 `/v1/design-service/profile/{handle}` 返回 400（需数字 `uid`）时未降级解析页面 `__NEXT_DATA__` `userInfo.uid` 的问题。
+- 修复 `v0 -> v1` 迁移导入订阅时未设置 `next_run_at` 导致调度器不触发定时同步的问题。
+
 ## 2026-12-11 · v1.0.4
 
 - 修复 `http_fetch_via_curl_cffi` 读取 `SiteProfile.locale` 构造 `Accept-Language` 的属性名错误。
