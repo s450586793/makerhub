@@ -44,6 +44,13 @@ def test_model_parser_reports_payload_identity_and_title_errors():
 def test_model_parser_detects_cloudflare_and_makerworld_not_found_pages():
     assert is_cloudflare_challenge("<title>Just a moment...</title><div id=\"cf-chl\"></div>")
     assert is_makerworld_not_found_page("<title>404</title>该模型可能被改为草稿、下架或者设为私有。")
+    ssr_with_i18n = (
+        '<html><head><title>作者主页</title></head><body><div>正常作品列表</div>'
+        '<script id="__NEXT_DATA__" type="application/json">'
+        '{"props":{"pageProps":{"_nextI18Next":{"no_data_tips":{"model_offline":"该模型可能被改为草稿、下架或者设为私有。"}}}}}'
+        "</script></body></html>"
+    )
+    assert is_makerworld_not_found_page(ssr_with_i18n) is False
 
 
 def test_page_detectors(fixtures_dir):

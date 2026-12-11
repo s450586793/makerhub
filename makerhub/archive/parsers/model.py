@@ -299,11 +299,17 @@ def is_cloudflare_challenge(html_text: str) -> bool:
     return is_cloudflare_html(html_text)
 
 
+_SCRIPT_STYLE_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", re.I | re.S)
+
+
 def is_makerworld_not_found_page(html_text: str) -> bool:
     """Return True when HTML looks like a MakerWorld 404 / deleted / private model page."""
     if not html_text:
         return False
-    lowered = unescape(str(html_text or "")).lower()
+    # Strip <script>/<style> blocks so Next.js _nextI18Next translation dicts inside
+    # __NEXT_DATA__ do not trigger false-positive 404 detection on valid SSR pages.
+    visible_html = _SCRIPT_STYLE_RE.sub(" ", str(html_text or ""))
+    lowered = unescape(visible_html).lower()
     compact = re.sub(r"\s+", "", lowered)
     explicit_markers = (
         "该模型可能被改为草稿",

@@ -1,5 +1,9 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.6
+
+- 修复 `is_makerworld_not_found_page` 剥离 `<script>`/`<style>` 标签后再检测 404 文本，避免正常 MakerWorld SSR 页面因 `__NEXT_DATA__` 内嵌 `_nextI18Next` 翻译字典而误判为 `not_found`。
+
 ## 2026-12-11 · v1.0.5
 
 - 修复作者/默认收藏夹订阅同步在 `/v1/design-service/profile/{handle}` 返回 400（需数字 `uid`）时未降级解析页面 `__NEXT_DATA__` `userInfo.uid` 的问题。
