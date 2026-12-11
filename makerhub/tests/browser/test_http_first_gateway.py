@@ -191,3 +191,86 @@ def test_proxy_error_does_not_fall_back_to_cb(tmp_path):
     with pytest.raises(ProxyError):
         gw.fetch_page("global", "https://makerworld.com/en/models/456")
     assert bridge_calls == []
+
+
+def test_http_fetch_via_curl_cffi_uses_site_locale_and_cookies(monkeypatch):
+    from curl_cffi import requests as curl_requests
+    from makerhub.browser.http import http_fetch_via_curl_cffi
+
+    captured: dict[str, Any] = {}
+
+    class FakeResp:
+        status_code = 200
+        headers = {"Content-Type": "application/json"}
+        text = '{"ok": true}'
+        url = "https://makerworld.com.cn/api/v1/user-service/my/preference"
+
+    class FakeCookies:
+        def __init__(self) -> None:
+            self.items: list[tuple[str, str, str, str]] = []
+
+        def set(self, name: str, value: str, domain: str = "", path: str = "/") -> None:
+            self.items.append((name, value, domain, path))
+
+    class FakeSession:
+        def __init__(self, impersonate: str = "") -> None:
+            captured["impersonate"] = impersonate
+            self.cookies = FakeCookies()
+
+        def __enter__(self) -> FakeSession:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def request(self, **kwargs: Any) -> FakeResp:
+            captured["request"] = kwargs
+            captured["cookies"] = self.cookies.items
+            return FakeResp()
+
+    monkeypatch.setattr(curl_requests, "Session", FakeSession)
+    res = http_fetch_via_curl_cffi(
+        "cn",
+        "https://makerworld.com.cn/api/v1/user-service/my/preference",
+        cookies=[{"name": "token", "value": "abc", "domain": ".makerworld.com.cn", "path": "/"}],
+        user_agent="UA-CN",
+        proxy=None,
+    )
+    assert res["status_code"] == 200
+    assert captured["impersonate"] == "chrome"
+    assert captured["request"]["headers"]["accept-language"].startswith("zh-CN")
+    assert captured["request"]["proxies"] is None
+    assert captured["cookies"] == [("token", "abc", ".makerworld.com.cn", "/")]
+
+
+def test_login_session_status_uses_http_first_when_cookies_present(tmp_path):
+    store = SiteCookieStore(persist=False)
+    store.save("cn", [{"name": "token", "value": "cn-tok", "domain": ".makerworld.com.cn"}], "UA-CN")
+
+    bridge_calls: list[dict[str, Any]] = []
+
+    def fake_bridge(payload: dict[str, Any], timeout_s: float = 30.0) -> dict[str, Any]:
+        bridge_calls.append(payload)
+        return {"ok": True}
+
+    def fake_http(site: str, url: str, **kwargs: Any) -> dict[str, Any]:
+        return {
+            "status_code": 200,
+            "headers": {"content-type": "application/json"},
+            "text": '{"uid": "12345", "name": "艾斯"}',
+            "url": url,
+        }
+
+    gw = BrowserGateway(
+        _FakeCloakClient(),  # type: ignore[arg-type]
+        settings=_settings(tmp_path),
+        proxy_resolver=lambda _s: None,
+        bridge_runner=fake_bridge,
+        cookie_store=store,
+        http_fetcher=fake_http,
+    )
+    status = gw.login_session_status("cn")
+    assert status.logged_in is True
+    assert status.user_id == "12345"
+    assert status.display_name == "艾斯"
+    assert bridge_calls == []

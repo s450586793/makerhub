@@ -677,11 +677,25 @@ class BrowserGateway:
 
     def login_session_status(self, site: SiteKey) -> SessionStatus:
         """Check whether ``site`` has an active login session and resolve profile identity."""
+        probe_path = get_site(site).auth_probe_paths[-1]
+        if self._http_first and self._http_fetcher is not None and self._cookie_store.get(site) is not None:
+            try:
+                payload = self.fetch_api(site, probe_path)
+                profile = _extract_profile(payload)
+                user_id = profile.get("uid") or None
+                display_name = profile.get("name") or profile.get("handle") or None
+                if user_id or display_name:
+                    return SessionStatus(logged_in=True, user_id=user_id, display_name=display_name)
+            except (AuthExpired, CloudflareChallenge):
+                pass
+            except ParseError:
+                return SessionStatus(logged_in=True, user_id=None, display_name=None)
+
         status_result = self._bridge(site, "session_status")
         if not status_result.get("authenticated"):
             return SessionStatus(logged_in=False, user_id=None, display_name=None)
         try:
-            payload = self.fetch_api(site, get_site(site).auth_probe_paths[-1])
+            payload = self.fetch_api(site, probe_path)
         except AuthExpired:
             return SessionStatus(logged_in=False, user_id=None, display_name=None)
         except ParseError:

@@ -14,7 +14,7 @@
   <a href="https://github.com/s450586793/makerhub/pkgs/container/makerhub"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-makerhub-2496ED?logo=docker&logoColor=white"></a>
 </p>
 
-> 当前版本：`v1.0.3`
+> 当前版本：`v1.0.4`
 >
 > MakerHub 基于 [mw_archive_py](https://github.com/sonicmingit/mw_archive_py) 的抓取思路二次重构而来，感谢原作者 [sonicmingit](https://github.com/sonicmingit) 的开源分享。
 
@@ -345,6 +345,10 @@ npm --prefix webui run build
 
 ## 更新记录
 
+### 2026-12-11 · v1.0.4
+
+- 修复 `curl_cffi` 构造 `Accept-Language` 时的 `SiteProfile.locale` 属性错误，并支持 `login_session_status` 优先使用 HTTP-first 探测。
+
 ### 2026-12-11 · v1.0.3
 
 - 新增按站点隔离的 HTTP-first 请求模式：日常抓取与授权优先走 `curl_cffi` 携带站点独立 Cookie 与代理直连，仅在登录/过期/Cloudflare 质询时按站点唤醒对应 CloakBrowser 过盾并同步 Cookie。
@@ -354,14 +358,10 @@ npm --prefix webui run build
 - 优化 `/api/models` 目录查询性能：用 `DISTINCT ON` 与分页 ID 预取替代全表 `LATERAL` 子查询，大幅提升 7,000+ 模型库首屏加载速度。
 - 修复模型详情打印配置标题与耗材克重显示：优先展示打印配置中文 `title` 与 `instanceFilaments` 克重。
 
-### 2026-12-11 · v1.0.1
-
-- 修复 `/api/events` SSE 接口因同步路由在工作线程调用 `asyncio.get_running_loop()` 导致报错 `RuntimeError: no running event loop` 的问题。
-
 <details>
 <summary>历史版本</summary>
 
-### 2026-12-10 · v1.0.0
+### 2026-12-11 · v1.0.1
 
 - 不兼容升级：后端、前端、数据库结构与目录规范全部重写，需按 [docs/MIGRATION.md](docs/MIGRATION.md) 执行一次性迁移；v1 检测到旧库或未挂载 `/app/library` 时会拒绝启动。
 - 任务队列与状态展示重构：失败原因按代理、网络、登录过期、需要验证、源端已删除、限流分类显示；需要验证时直接内嵌 MW 官方验证卡片或 CloakBrowser 窗口，完成后自动复测。

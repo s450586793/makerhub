@@ -1,5 +1,10 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.4
+
+- 修复 `http_fetch_via_curl_cffi` 读取 `SiteProfile.locale` 构造 `Accept-Language` 的属性名错误。
+- 优化 `login_session_status` 在已有站点 Cookie 时优先走 HTTP-first 探测账号状态，避免重复唤醒 CB 触发临时页 Cloudflare 质询。
+
 ## 2026-12-11 · v1.0.3
 
 - 新增按站点隔离的 HTTP-first 请求模式：国内站与国际站各自通过独立 `SiteCookieStore` 与站点代理优先使用 `curl_cffi` 直连请求；仅在登录、Cookie 过期或遇到 Cloudflare 盾时按站点唤醒各自 CloakBrowser profile 过盾并回写最新 Cookie。

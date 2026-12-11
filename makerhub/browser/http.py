@@ -182,7 +182,7 @@ def http_fetch_via_curl_cffi(
     site_profile = get_site(site)
     normalized_proxy = _normalize_proxy(proxy)
     req_headers: dict[str, str] = {
-        "accept-language": site_profile.accept_language,
+        "accept-language": f"{site_profile.locale},en;q=0.8",
         "referer": f"{site_profile.web_origin}/",
     }
     if user_agent:
