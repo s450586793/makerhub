@@ -162,3 +162,73 @@ def probe_proxy(site: SiteKey, proxy: str | None) -> ProxyProbe:
         fallback_code = "proxy_error" if normalized_proxy is not None else "network_error"
         return ProxyProbe(ok=False, code=fallback_code, elapsed_ms=_elapsed_ms(), status=status)
     return ProxyProbe(ok=True, code=None, elapsed_ms=_elapsed_ms(), status=status)
+
+
+def http_fetch_via_curl_cffi(
+    site: SiteKey,
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    json_body: Any = None,
+    cookies: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+    user_agent: str = "",
+    proxy: str | None = None,
+    timeout_s: float = 30.0,
+) -> dict[str, Any]:
+    """Fetch a site URL or API directly using ``curl_cffi`` Chrome TLS impersonation."""
+    from curl_cffi import requests as curl_requests
+
+    site_profile = get_site(site)
+    normalized_proxy = _normalize_proxy(proxy)
+    req_headers: dict[str, str] = {
+        "accept-language": site_profile.accept_language,
+        "referer": f"{site_profile.web_origin}/",
+    }
+    if user_agent:
+        req_headers["user-agent"] = user_agent
+    if headers:
+        req_headers.update(headers)
+    if method.upper() != "GET" and "origin" not in {k.lower() for k in req_headers}:
+        req_headers["origin"] = site_profile.web_origin
+
+    proxies = (
+        {"http": normalized_proxy, "https": normalized_proxy}
+        if normalized_proxy is not None
+        else None
+    )
+    try:
+        with curl_requests.Session(impersonate="chrome") as client:
+            for item in cookies:
+                name = item.get("name")
+                value = item.get("value")
+                domain = item.get("domain")
+                path = item.get("path") or "/"
+                if name and value is not None and domain:
+                    client.cookies.set(str(name), str(value), domain=str(domain), path=str(path))
+            resp = client.request(
+                method=method.upper(),
+                url=url,
+                headers=req_headers,
+                json=json_body,
+                proxies=proxies,
+                timeout=timeout_s,
+                allow_redirects=True,
+            )
+    except Exception as exc:
+        if normalized_proxy is not None:
+            raise ProxyError(
+                "代理网络请求失败。",
+                detail={"site": site, "url": url, "reason": type(exc).__name__},
+            ) from exc
+        raise NetworkError(
+            "网络请求失败。",
+            detail={"site": site, "url": url, "reason": type(exc).__name__},
+        ) from exc
+
+    return {
+        "status_code": int(resp.status_code),
+        "headers": {str(k).lower(): str(v) for k, v in resp.headers.items()},
+        "text": str(resp.text or ""),
+        "url": str(resp.url or url),
+    }

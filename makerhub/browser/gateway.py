@@ -22,8 +22,10 @@ from makerhub.browser.captcha import (
     parse_download_url,
 )
 from makerhub.browser.client import CloakClient, CloakProfile, run_bridge
+from makerhub.browser.cookies import SiteCookieStore, get_cookie_store
 from makerhub.browser.errors import (
     AuthExpired,
+    CloudflareChallenge,
     NetworkError,
     ParseError,
     RateLimited,
@@ -195,6 +197,9 @@ class BrowserGateway:
         settings: Settings,
         proxy_resolver: Callable[[SiteKey], str | None] | None = None,
         bridge_runner: Callable[..., dict[str, Any]] = run_bridge,
+        cookie_store: SiteCookieStore | None = None,
+        http_fetcher: Callable[..., dict[str, Any]] | None = None,
+        http_first: bool = True,
         max_concurrency_per_site: int = 1,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -202,6 +207,9 @@ class BrowserGateway:
         self._settings = settings
         self._proxy_resolver = proxy_resolver or _default_proxy_resolver
         self._bridge_runner = bridge_runner
+        self._cookie_store = cookie_store or SiteCookieStore(persist=False)
+        self._http_fetcher = http_fetcher
+        self._http_first = http_first
         self._max_concurrency = _clamp_concurrency(max_concurrency_per_site)
         self._clock = clock
 
@@ -330,10 +338,47 @@ class BrowserGateway:
             if request is not None:
                 payload["request"] = request
             try:
-                return self._bridge_runner(payload, timeout_s=effective_timeout + 30.0)
+                result = self._bridge_runner(payload, timeout_s=effective_timeout + 30.0)
+                if isinstance(result, dict) and isinstance(result.get("cookies"), list):
+                    self._cookie_store.save(
+                        site,
+                        result["cookies"],
+                        str(result.get("user_agent") or ""),
+                    )
+                return result
             finally:
                 with self._state_lock:
                     self._last_used[site] = self._clock()
+
+    def _try_http_fetch(
+        self,
+        site: SiteKey,
+        url: str,
+        *,
+        method: str = "GET",
+        headers: dict[str, str] | None = None,
+        json_body: Any = None,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any] | None:
+        if not self._http_first or self._http_fetcher is None:
+            return None
+        snap = self._cookie_store.get(site)
+        if snap is None or not snap.cookies:
+            return None
+        effective_timeout = (
+            float(timeout_s) if timeout_s is not None else self._settings.cloakbrowser_timeout
+        )
+        return self._http_fetcher(
+            site,
+            url,
+            method=method,
+            headers=headers,
+            json_body=json_body,
+            cookies=snap.cookies,
+            user_agent=snap.user_agent,
+            proxy=self._proxy_resolver(site),
+            timeout_s=effective_timeout,
+        )
 
     def fetch_page(
         self,
@@ -346,6 +391,17 @@ class BrowserGateway:
         site_profile = get_site(site)
         if not _is_allowed_target_url(site_profile, url):
             raise InvalidTargetUrl(detail={"site": site, "url": url})
+        http_res = self._try_http_fetch(site, url, method="GET", timeout_s=timeout)
+        if http_res is not None:
+            try:
+                status = int(http_res.get("status_code") or 0)
+                headers = http_res.get("headers") or {}
+                text = str(http_res.get("text") or "")
+                final_url = str(http_res.get("url") or url)
+                html = raise_for_response(site, status, headers, text, expect="html")
+                return PageResult(status=status, url=final_url, html=html)
+            except (CloudflareChallenge, AuthExpired):
+                pass
         result = self._bridge(
             site,
             "fetch",
@@ -369,13 +425,29 @@ class BrowserGateway:
     ) -> Any:
         """Call a same-origin site API path through the browser gateway and parse JSON."""
         url = same_origin_api_url(get_site(site), path)
+        req_headers = {"accept": "application/json, text/plain, */*"}
+        http_res = self._try_http_fetch(
+            site,
+            url,
+            method=method.upper(),
+            headers=req_headers,
+            json_body=json,
+        )
+        if http_res is not None:
+            try:
+                status = int(http_res.get("status_code") or 0)
+                headers = http_res.get("headers") or {}
+                text = str(http_res.get("text") or "")
+                return raise_for_response(site, status, headers, text, expect="json")
+            except (CloudflareChallenge, AuthExpired):
+                pass
         result = self._bridge(
             site,
             "fetch",
             request={
                 "url": url,
                 "method": method.upper(),
-                "headers": {"accept": "application/json, text/plain, */*"},
+                "headers": req_headers,
                 "json": json,
             },
         )
@@ -397,16 +469,42 @@ class BrowserGateway:
         headers = {"accept": "application/json, text/plain, */*"}
         if proof_header:
             headers["x-bbl-captcha-result"] = proof_header
-        # Single-shot bridge call: never retry on disconnect or timeout.
-        result = self._bridge(
-            site,
-            "fetch",
-            request={
-                "url": url,
-                "method": "GET",
-                "headers": headers,
-            },
-        )
+
+        result: dict[str, Any] | None = None
+        http_res = self._try_http_fetch(site, url, method="GET", headers=headers)
+        if http_res is not None:
+            status_h = int(http_res.get("status_code") or 0)
+            resp_h = http_res.get("headers") or {}
+            text_h = str(http_res.get("text") or "")
+            if status_h == 418:
+                result = http_res
+            elif is_daily_limit(text_h):
+                result = http_res
+            else:
+                try:
+                    raise_for_response(
+                        site,
+                        status_h,
+                        resp_h,
+                        text_h,
+                        expect="json",
+                        gate_kind="three_mf",
+                    )
+                    result = http_res
+                except (CloudflareChallenge, AuthExpired):
+                    result = None
+
+        if result is None:
+            # Single-shot bridge call: never retry on disconnect or timeout.
+            result = self._bridge(
+                site,
+                "fetch",
+                request={
+                    "url": url,
+                    "method": "GET",
+                    "headers": headers,
+                },
+            )
         status = int(result.get("status_code") or 0)
         resp_headers = result.get("headers") or {}
         text = str(result.get("text") or "")
@@ -639,6 +737,12 @@ def _read_max_concurrency() -> int:
         return _MIN_CONCURRENCY
 
 
+def _default_http_fetcher(site: SiteKey, url: str, **kwargs: Any) -> dict[str, Any]:
+    from makerhub.browser.http import http_fetch_via_curl_cffi
+
+    return http_fetch_via_curl_cffi(site, url, **kwargs)
+
+
 def get_gateway() -> BrowserGateway:
     """Return the process-wide ``BrowserGateway`` singleton or active test override."""
     if _override is not None:
@@ -655,6 +759,8 @@ def get_gateway() -> BrowserGateway:
             _gateway = BrowserGateway(
                 client,
                 settings=settings,
+                cookie_store=get_cookie_store(),
+                http_fetcher=_default_http_fetcher,
                 max_concurrency_per_site=_read_max_concurrency(),
             )
         return _gateway

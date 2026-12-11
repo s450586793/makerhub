@@ -1,5 +1,9 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.3
+
+- 新增按站点隔离的 HTTP-first 请求模式：国内站与国际站各自通过独立 `SiteCookieStore` 与站点代理优先使用 `curl_cffi` 直连请求；仅在登录、Cookie 过期或遇到 Cloudflare 盾时按站点唤醒各自 CloakBrowser profile 过盾并回写最新 Cookie。
+
 ## 2026-12-11 · v1.0.2
 
 - 优化 `/api/models` 目录查询性能：用 `DISTINCT ON` 与分页 ID 预取替代全表 `LATERAL` 子查询，将 7,000+ 模型首屏加载从约 8.7 秒降至毫秒级。

@@ -10,3 +10,4 @@ alembic==1.20.1
 httpx==0.29.0
 beautifulsoup4==4.15.0
 croniter==6.2.2
+curl_cffi==0.17.1

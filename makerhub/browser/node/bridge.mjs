@@ -145,11 +145,32 @@ export async function runBridge(input, deps = {}) {
       });
       stage = "action";
       result = { current_url: page.url() };
+    } else if (action === "export_cookies") {
+      stage = "action";
+      result = {};
     } else {
       throw new BridgeFailure("browser_error", { stage: "action", reason: "unknown_action" });
     }
 
-    output = { ok: true, ...result };
+    let exportedCookies;
+    let userAgent = "";
+    try {
+      exportedCookies = await context.cookies();
+      const pages = await context.pages();
+      const activePage = pages[0];
+      if (activePage) {
+        userAgent = String((await activePage.evaluate(() => navigator.userAgent)) || "");
+      }
+    } catch {
+      exportedCookies = undefined;
+    }
+
+    output = {
+      ok: true,
+      ...result,
+      ...(Array.isArray(exportedCookies) ? { cookies: exportedCookies } : {}),
+      ...(userAgent ? { user_agent: userAgent } : {}),
+    };
   } catch (error) {
     output = { ok: false, ...classifyError(error, { stage, proxyConfigured }) };
   } finally {
