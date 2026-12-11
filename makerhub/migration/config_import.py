@@ -22,7 +22,7 @@ from makerhub.migration.targets import lookup_migrated_path
 from makerhub.sharing.models import Share
 from makerhub.sites.profiles import SiteProfile, all_sites
 from makerhub.subscriptions.models import Subscription
-from makerhub.subscriptions.service import SubscriptionDefaults
+from makerhub.subscriptions.service import SubscriptionDefaults, next_run_after
 from makerhub.subscriptions.urls import SubscriptionUrlUnsupported, parse_source_url
 
 CONFIG_DOMAINS: tuple[str, ...] = (
@@ -374,6 +374,7 @@ def import_subscriptions(
         st = state_by_id.get(str(entry.get("id") or "").strip(), {})
         last_run_at = parse_v0_time(st.get("last_run_at") or st.get("last_checked_at"))
         last_success_at = parse_v0_time(st.get("last_success_at"))
+        next_run_at = next_run_after(cron, now) if enabled else None
 
         existing = session.scalar(
             select(Subscription).where(
@@ -393,6 +394,7 @@ def import_subscriptions(
                     enabled=enabled,
                     last_run_at=last_run_at,
                     last_success_at=last_success_at,
+                    next_run_at=next_run_at,
                     created_at=created_at,
                     updated_at=now,
                 )
@@ -405,6 +407,10 @@ def import_subscriptions(
             existing.enabled = enabled
             existing.last_run_at = last_run_at
             existing.last_success_at = last_success_at
+            if existing.next_run_at is None and enabled:
+                existing.next_run_at = next_run_at
+            elif not enabled:
+                existing.next_run_at = None
             existing.updated_at = now
         imported += 1
 

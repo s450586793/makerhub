@@ -1,7 +1,7 @@
 from makerhub.archive.discovery import discover_batch, discover_source
 from makerhub.archive.fetch import MakerWorldFetcher
 from makerhub.archive.handlers import ARCHIVE_HANDLERS
-from makerhub.browser.errors import ParseError
+from makerhub.browser.errors import BrowserError, ParseError
 from makerhub.browser.gateway import PageResult
 from makerhub.jobs.queue import enqueue
 from makerhub.sites.profiles import get_site
@@ -179,3 +179,24 @@ def test_discover_batch_handler_registered():
     fn, gates = ARCHIVE_HANDLERS["discover_batch"]
     assert fn is discover_batch
     assert gates == ("browse",)
+
+
+def test_author_upload_falls_back_to_next_data_uid_on_profile_400(monkeypatch, load_json):
+    html_with_uid = (
+        '<html><head><script id="__NEXT_DATA__" type="application/json">'
+        '{"props":{"pageProps":{"userInfo":{"uid":9001,"name":"maker"}}}}'
+        "</script></head><body></body></html>"
+    )
+    install_plain(
+        monkeypatch,
+        json={
+            "/v1/design-service/profile/maker": BrowserError(detail={"status": 400}),
+            "/v1/design-service/published/9001/design?offset=0&limit=20": load_json("author_hits_p2.json"),
+        },
+        html={
+            AUTHOR: PageResult(200, AUTHOR, html_with_uid),
+        },
+    )
+    r = discover_source(MakerWorldFetcher(FakeGateway(), "cn"), get_site("cn"), AUTHOR)
+    assert r.strategy == "author_api"
+    assert len(r.items) == 5

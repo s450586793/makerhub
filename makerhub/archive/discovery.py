@@ -23,8 +23,9 @@ from makerhub.archive.parsers.listing import (
     extract_total_count,
     extract_uid,
 )
+from makerhub.archive.parsers.model import extract_next_data
 from makerhub.archive.service import archive_dedupe_key
-from makerhub.browser.errors import NotFound, ParseError
+from makerhub.browser.errors import BrowserError, NotFound, ParseError
 from makerhub.jobs.models import Job
 from makerhub.jobs.queue import enqueue
 from makerhub.jobs.worker import JobContext
@@ -77,12 +78,34 @@ def _extract_handle(url: str) -> str:
     return match.group(1).strip("@").strip() if match else ""
 
 
-def _resolve_uid(fetcher: MakerWorldFetcher, handle: str) -> str:
+def _resolve_uid(fetcher: MakerWorldFetcher, handle: str, page_url: str | None = None) -> str:
     uid = _synthetic_uid(handle)
     if uid:
         return uid
-    payload = fetcher.json(PROFILE_PATH.format(handle=quote(handle, safe="@._-")))
-    return extract_uid(payload)
+    clean_handle = handle.strip().lstrip("@")
+    if clean_handle.isdigit():
+        return clean_handle
+    try:
+        payload = fetcher.json(PROFILE_PATH.format(handle=quote(handle, safe="@._-")))
+        uid = extract_uid(payload)
+        if uid:
+            return uid
+    except (BrowserError, ParseError):
+        if not page_url:
+            raise
+    if not page_url:
+        return ""
+    page = fetcher.html(page_url)
+    next_data = extract_next_data(page.html)
+    if not isinstance(next_data, dict):
+        return ""
+    page_props = (next_data.get("props") or {}).get("pageProps")
+    if isinstance(page_props, dict):
+        user_info = page_props.get("userInfo")
+        uid = extract_uid(user_info)
+        if uid:
+            return uid
+    return extract_uid(next_data)
 
 
 def _extract_hit_titles(hits_payload: dict[str, Any]) -> dict[str, str]:
@@ -258,7 +281,7 @@ def discover_source(
 
     try:
         if mode == "author_upload" and handle:
-            uid = _resolve_uid(fetcher, handle)
+            uid = _resolve_uid(fetcher, handle, normalized_url)
             if uid:
                 result = _paginate_api(
                     fetcher,
@@ -286,7 +309,7 @@ def discover_source(
             if result.items:
                 return result
         elif mode == "collection_models" and handle:
-            uid = _resolve_uid(fetcher, handle)
+            uid = _resolve_uid(fetcher, handle, normalized_url)
             if uid:
                 result = _paginate_api(
                     fetcher,
