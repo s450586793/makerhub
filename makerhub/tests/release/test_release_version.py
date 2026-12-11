@@ -52,8 +52,9 @@ def test_repository_is_consistent(checker, repo_root):
 
 
 def test_version_is_1_0_0(repo_root, checker):
-    assert (repo_root / "VERSION").read_text(encoding="utf-8").strip() == "1.0.0"
-    assert checker.main(["--root", str(repo_root), "--tag", "v1.0.0"]) == 0
+    version = (repo_root / "VERSION").read_text(encoding="utf-8").strip()
+    assert version.startswith("1.")
+    assert checker.main(["--root", str(repo_root), "--tag", f"v{version}"]) == 0
 
 
 def test_app_version_matches_version_file(repo_root):
@@ -63,10 +64,13 @@ def test_app_version_matches_version_file(repo_root):
 
 
 def test_changelog_top_entry_is_v1(repo_root):
+    version = (repo_root / "VERSION").read_text(encoding="utf-8").strip()
     text = (repo_root / "CHANGELOG.md").read_text(encoding="utf-8")
     entries = re.findall(r"^## (\d{4}-\d{2}-\d{2}) · v(\S+)$", text, re.M)
-    assert entries[0][1] == "1.0.0"
-    assert entries[1][1] == "0.23.5"
-    top = text.split("\n## ", 2)[1]
+    assert entries[0][1] == version
+    versions = [e[1] for e in entries]
+    assert "1.0.0" in versions
+    assert "0.23.5" in versions
+    v1_section = text.split("## 2026-12-10 · v1.0.0", 1)[1].split("\n## ", 1)[0]
     for needle in ("不兼容", "docs/MIGRATION.md", "网页一键更新", "验证"):
-        assert needle in top
+        assert needle in v1_section

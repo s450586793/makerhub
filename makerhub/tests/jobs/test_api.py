@@ -106,3 +106,18 @@ def test_events_route_passes_last_event_id_and_prefixes(auth_client, monkeypatch
     r2 = auth_client.get("/api/events", params={"last_event_id": 7})
     assert r2.status_code == 200
     assert seen == {"last_id": 7, "prefixes": ()}
+
+
+def test_events_stream_uses_running_event_loop(auth_client, monkeypatch):
+    from makerhub.jobs import api as jobs_api
+
+    async def one_shot_stream(*, last_id, prefixes, is_disconnected, waiter):
+        try:
+            yield "event: ping\ndata: {}\n\n"
+        finally:
+            waiter.close()
+
+    monkeypatch.setattr(jobs_api, "sse_stream", one_shot_stream)
+    r = auth_client.get("/api/events")
+    assert r.status_code == 200
+    assert r.text.startswith("event: ping")

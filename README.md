@@ -14,7 +14,7 @@
   <a href="https://github.com/s450586793/makerhub/pkgs/container/makerhub"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-makerhub-2496ED?logo=docker&logoColor=white"></a>
 </p>
 
-> 当前版本：`v1.0.0`
+> 当前版本：`v1.0.1`
 >
 > MakerHub 基于 [mw_archive_py](https://github.com/sonicmingit/mw_archive_py) 的抓取思路二次重构而来，感谢原作者 [sonicmingit](https://github.com/sonicmingit) 的开源分享。
 
@@ -345,6 +345,10 @@ npm --prefix webui run build
 
 ## 更新记录
 
+### 2026-12-11 · v1.0.1
+
+- 修复 `/api/events` SSE 接口因同步路由在工作线程调用 `asyncio.get_running_loop()` 导致报错 `RuntimeError: no running event loop` 的问题。
+
 ### 2026-12-10 · v1.0.0
 
 - 不兼容升级：后端、前端、数据库结构与目录规范全部重写，需按 [docs/MIGRATION.md](docs/MIGRATION.md) 执行一次性迁移；v1 检测到旧库或未挂载 `/app/library` 时会拒绝启动。
@@ -355,14 +359,14 @@ npm --prefix webui run build
 
 - 修复待重新下载列表的标题挤压、窄屏按钮重叠和错误空状态提示，兼容深浅主题。
 
+<details>
+<summary>历史版本</summary>
+
 ### 2026-11-23 · v0.23.4
 
 - 积分兑换模型明确显示“待兑换”，停止当作下载故障自动重试，保留模型资料。
 - 提供源页面兑换入口，兑换后可手动补下载；不会自动消耗积分。
 - 待重新下载的所有记录均可直接打开官网源页面，查看具体情况。
-
-<details>
-<summary>历史版本</summary>
 
 ### 2026-11-22 · v0.23.3
 

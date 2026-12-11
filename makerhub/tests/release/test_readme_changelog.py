@@ -15,7 +15,8 @@ def test_readme_embeds_canonical_compose(repo_root):
 
 
 def test_readme_current_version(repo_root):
-    assert "> 当前版本：`v1.0.0`" in read_text(repo_root, "README.md")
+    version = read_text(repo_root, "VERSION").strip()
+    assert f"> 当前版本：`v{version}`" in read_text(repo_root, "README.md")
 
 
 def test_readme_history_shows_latest_three(repo_root):
@@ -23,9 +24,9 @@ def test_readme_history_shows_latest_three(repo_root):
     history = section(readme, "更新记录")
     visible, folded = history.split("<details>", 1)
     heads = re.findall(r"^### (\d{4}-\d{2}-\d{2}) · v(\S+)$", visible, re.M)
-    assert [v for _, v in heads] == ["1.0.0", "0.23.5", "0.23.4"]
-    top_date = re.search(r"^## (\d{4}-\d{2}-\d{2}) · v1\.0\.0$", changelog, re.M).group(1)
-    assert heads[0][0] == top_date
+    changelog_heads = re.findall(r"^## (\d{4}-\d{2}-\d{2}) · v(\S+)$", changelog, re.M)
+    assert len(heads) == 3
+    assert heads == changelog_heads[:3]
     assert "<summary>历史版本</summary>" in folded and "· v0.23.3" in folded
 
 

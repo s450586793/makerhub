@@ -131,7 +131,7 @@ def retry_job_endpoint(
 
 
 @router.get("/api/events")
-def stream_events(
+async def stream_events(
     request: Request,
     topics: str | None = None,
     last_event_id: int | None = None,

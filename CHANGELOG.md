@@ -1,5 +1,9 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.1
+
+- 修复 `/api/events` SSE 接口因同步路由在工作线程调用 `asyncio.get_running_loop()` 导致报错 `RuntimeError: no running event loop` 的问题。
+
 ## 2026-12-10 · v1.0.0
 
 - 不兼容升级：后端、前端、数据库结构与目录规范全部重写，需按 [docs/MIGRATION.md](docs/MIGRATION.md) 执行一次性迁移（先 `--dry-run`，停 v0 后 `migrate`，验收后再 `cleanup`）；v1 镜像检测到旧库或未挂载 `/app/library` 时会拒绝启动。
