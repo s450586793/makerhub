@@ -14,7 +14,7 @@
   <a href="https://github.com/s450586793/makerhub/pkgs/container/makerhub"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-makerhub-2496ED?logo=docker&logoColor=white"></a>
 </p>
 
-> 当前版本：`v1.0.6`
+> 当前版本：`v1.0.7`
 >
 > MakerHub 基于 [mw_archive_py](https://github.com/sonicmingit/mw_archive_py) 的抓取思路二次重构而来，感谢原作者 [sonicmingit](https://github.com/sonicmingit) 的开源分享。
 
@@ -345,6 +345,10 @@ npm --prefix webui run build
 
 ## 更新记录
 
+### 2026-12-11 · v1.0.7
+
+- 重构首页看板：新增模型库、订阅同步、任务队列、站点与门禁状态卡片，并将「需要你处理」调整为紧凑操作卡片，支持弹窗处理 CloakBrowser/官方验证或直接跳转 CB 浏览器。
+
 ### 2026-12-11 · v1.0.6
 
 - 修复 `is_makerworld_not_found_page` 误命中 SSR 页面 `<script id="__NEXT_DATA__">` 中 `_nextI18Next` 翻译字典导致正常作者页/模型页被判为 `404` 的问题。
@@ -353,12 +357,12 @@ npm --prefix webui run build
 
 - 修复作者/默认收藏夹订阅同步解析 `uid` 时接口返回 400 未降级读取页面 `__NEXT_DATA__` 的问题，并补全迁移订阅的 `next_run_at` 调度时间。
 
+<details>
+<summary>历史版本</summary>
+
 ### 2026-12-11 · v1.0.4
 
 - 修复 `curl_cffi` 构造 `Accept-Language` 时的 `SiteProfile.locale` 属性错误，并支持 `login_session_status` 优先使用 HTTP-first 探测。
-
-<details>
-<summary>历史版本</summary>
 
 ### 2026-12-11 · v1.0.3
 

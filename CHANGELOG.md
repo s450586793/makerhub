@@ -1,5 +1,9 @@
 # 更新说明
 
+## 2026-12-11 · v1.0.7
+
+- 重构首页（`HomePage.vue`）：新增模型库、订阅同步、任务队列与站点门禁 4 类状态卡片，并提供人工操作入口（支持点击弹窗内嵌处理或新窗口跳转 CloakBrowser 浏览器及一键复测）。
+
 ## 2026-12-11 · v1.0.6
 
 - 修复 `is_makerworld_not_found_page` 剥离 `<script>`/`<style>` 标签后再检测 404 文本，避免正常 MakerWorld SSR 页面因 `__NEXT_DATA__` 内嵌 `_nextI18Next` 翻译字典而误判为 `not_found`。
